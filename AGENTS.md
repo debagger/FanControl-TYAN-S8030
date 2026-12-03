@@ -73,6 +73,7 @@ dotnet publish src/FanControl.Service -c Release -r win-x64 --self-contained tru
 FanControl.Cli devid                # BMC отвечает, прошивка и версия IPMI
 FanControl.Cli sensors fan          # обороты читаются
 tools\verify-cli.ps1                # смоук нового кода против реального BMC
+tools\verify-publish.ps1            # self-contained publish + запуск + проверка API/UI
 ```
 
 ## Child DOX Index
