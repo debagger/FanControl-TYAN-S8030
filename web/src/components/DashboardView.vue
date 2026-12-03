@@ -7,6 +7,8 @@ import FanPanel from './FanPanel.vue'
 import RegulationPanel from './RegulationPanel.vue'
 
 export interface HistoryPoint {
+  /** Момент точки, мс эпохи — по нему режется окно времени. */
+  t: number
   label: string
   temps: Record<string, number>
 }
@@ -120,7 +122,7 @@ const hottest = computed(() =>
       <section class="column">
         <article class="panel panel-chart">
           <header class="panel-head">
-            <h2>Динамика температур</h2>
+            <h2>Динамика температур · 60 мин</h2>
             <div class="legend">
               <span v-for="series in chartSeries" :key="series.label">
                 <i :style="{ background: series.color }"></i>{{ pretty(series.label) }}

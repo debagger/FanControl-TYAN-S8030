@@ -8,7 +8,12 @@ import DetailsView from './components/DetailsView.vue'
 import FanSettingsDialog from './components/FanSettingsDialog.vue'
 
 const POLL_MS = 2000
-const HISTORY_POINTS = 60
+
+/** Окно графика — час. Точки реже опроса: 360 точек на час вместо 1800. */
+const HISTORY_WINDOW_MS = 60 * 60 * 1000
+const HISTORY_SAMPLE_MS = 10_000
+const HISTORY_STORAGE_KEY = 'fancontrol.history.v1'
+const HISTORY_SAVE_MS = 30_000
 
 const info = ref<BmcInfo | null>(null)
 const sensors = ref<SensorReading[]>([])
@@ -19,7 +24,7 @@ const notice = ref<string | null>(null)
 const updatedAt = ref<Date | null>(null)
 const view = ref<'dashboard' | 'details'>('dashboard')
 const configuring = ref<number | null>(null)
-const history = ref<HistoryPoint[]>([])
+const history = ref<HistoryPoint[]>(loadHistory())
 
 const pins = computed<string[]>(() => {
   const stored = settings.value?.ui?.dashboardPins
@@ -68,6 +73,33 @@ function flash(text: string): void {
   }, 2600)
 }
 
+function loadHistory(): HistoryPoint[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY)
+    if (!raw) return []
+
+    const stored = JSON.parse(raw) as HistoryPoint[]
+    const cutoff = Date.now() - HISTORY_WINDOW_MS
+    return Array.isArray(stored) ? stored.filter((point) => point.t >= cutoff) : []
+  } catch {
+    return []
+  }
+}
+
+let lastSave = 0
+
+function saveHistory(): void {
+  const now = Date.now()
+  if (now - lastSave < HISTORY_SAVE_MS) return
+  lastSave = now
+
+  try {
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history.value))
+  } catch {
+    // Переполнение хранилища не должно ломать мониторинг.
+  }
+}
+
 async function refresh(): Promise<void> {
   // Настройки грузятся один раз при старте; если служба в этот момент была
   // недоступна, экран настроек оставался пустым навсегда. Повторяем, пока не получим.
@@ -93,10 +125,23 @@ async function refresh(): Promise<void> {
       if (sensor.kind === 'Temperature') temps[baseName(sensor.name)] = sensor.value
     }
 
-    history.value = [
-      ...history.value,
-      { label: now.toLocaleTimeString('ru-RU', { hour12: false }), temps },
-    ].slice(-HISTORY_POINTS)
+    const point: HistoryPoint = {
+      t: now.getTime(),
+      label: now.toLocaleTimeString('ru-RU', { hour12: false }),
+      temps,
+    }
+
+    // Точка добавляется не чаще раза в HISTORY_SAMPLE_MS, а пока интервал не истёк,
+    // обновляется последняя — так линия всегда доходит до текущего момента.
+    const last = history.value[history.value.length - 1]
+    const next =
+      last && point.t - last.t < HISTORY_SAMPLE_MS
+        ? [...history.value.slice(0, -1), { ...point, t: last.t, label: last.label }]
+        : [...history.value, point]
+
+    const cutoff = point.t - HISTORY_WINDOW_MS
+    history.value = next.filter((entry) => entry.t >= cutoff)
+    saveHistory()
   } catch (e) {
     error.value = (e as Error).message
   }
