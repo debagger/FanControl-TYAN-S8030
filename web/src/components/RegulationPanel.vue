@@ -157,10 +157,10 @@ function pretty(name: string): string {
             <em class="fan-channel">CH{{ loop.channel }}</em>
           </span>
           <span v-if="loop.failsafe" class="chip chip-sm chip-alarm">failsafe</span>
-          <button class="gear" title="Настройки регулирования" @click="emit('configure', loop.channel)">⚙</button>
           <span class="loop-rpm mono">{{ loop.rpm ?? '—' }}<small>rpm</small></span>
           <span class="loop-sep">/</span>
           <span class="loop-duty mono">{{ loop.duty ?? '—' }}<small>%</small></span>
+          <button class="gear" title="Настройки регулирования" @click="emit('configure', loop.channel)">⚙</button>
         </header>
 
         <div class="gauge">

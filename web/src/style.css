@@ -375,6 +375,7 @@ body {
 
 .loop-name {
   display: flex;
+  flex: 1 1 auto;
   align-items: baseline;
   gap: 5px;
   min-width: 0;
@@ -382,11 +383,9 @@ body {
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .loop-head .gear {
-  margin-left: auto;
   width: 20px;
   height: 20px;
   font-size: 11px;
@@ -1238,7 +1237,6 @@ select.input {
 
 /* обороты и скважность — равноправные показатели в заголовке */
 .loop-rpm {
-  margin-left: auto;
   font-size: 15px;
   font-weight: 600;
   line-height: 1;
