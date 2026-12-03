@@ -22,3 +22,7 @@ src/FanControl.Service/wwwroot/
 
 # probe output that can be regenerated from tools/
 tools/sensors.json
+
+# verification screenshots and generated icon previews
+tools/*.png
+src/FanControl.Tray/tools/icon-preview.png

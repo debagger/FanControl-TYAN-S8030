@@ -4,5 +4,6 @@
     <Project Path="src/FanControl.Core/FanControl.Core.csproj" />
     <Project Path="src/FanControl.Ipmi/FanControl.Ipmi.csproj" />
     <Project Path="src/FanControl.Service/FanControl.Service.csproj" />
+    <Project Path="src/FanControl.Tray/FanControl.Tray.csproj" />
   </Folder>
 </Solution>
