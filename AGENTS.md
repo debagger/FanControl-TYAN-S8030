@@ -68,6 +68,7 @@
 ```powershell
 dotnet build -c Release            # вся солюшн, ожидается 0 ошибок
 dotnet build -c Release -warnaserror
+dotnet test tests/FanControl.Core.Tests -c Release
 cd web; npm run typecheck; npm run build
 dotnet publish src/FanControl.Service -c Release -r win-x64 --self-contained true
 ```

@@ -14,7 +14,7 @@
 
 | Проект | Назначение | Зависит от |
 |---|---|---|
-| `FanControl.Core` | модели, кривые, регулятор; без привязки к Windows | — |
+| `FanControl.Core` | модели датчиков, регулятор вентилятора; без привязки к Windows | — |
 | `FanControl.Ipmi` | транспорт KCS, OEM-привод ШИМ, CIM-датчики | Core, `System.Management` |
 | `FanControl.Service` | служба Windows + Kestrel + веб-интерфейс | Core, Ipmi |
 | `FanControl.Tray` | иконка в области уведомлений, запуск/остановка службы | SCM, loopback HTTP |
@@ -32,6 +32,7 @@
 ## Work Guidance
 
 - Новый проект добавляется в `FanControl.slnx` и в таблицу выше.
+- Тесты доменной логики живут в `tests/FanControl.Core.Tests` (вне `src`: это не поставляемый код).
 - Публикация self-contained проверяется только после того, как собрана вся солюшн.
 - Не дублировать логику между `Service` и `Cli`: обе точки входа используют слои `Core`/`Ipmi`.
 
@@ -44,7 +45,7 @@ dotnet publish src/FanControl.Service -c Release -r win-x64 --self-contained tru
 
 ## Child DOX Index
 
-- [`FanControl.Core/AGENTS.md`](FanControl.Core/AGENTS.md) — модели, кривые, регулятор.
+- [`FanControl.Core/AGENTS.md`](FanControl.Core/AGENTS.md) — модели датчиков и регулятор вентилятора.
 - [`FanControl.Ipmi/AGENTS.md`](FanControl.Ipmi/AGENTS.md) — транспорт и все сведения о протоколе.
 - [`FanControl.Service/AGENTS.md`](FanControl.Service/AGENTS.md) — служба, HTTP API, публикация.
 - [`FanControl.Tray/AGENTS.md`](FanControl.Tray/AGENTS.md) — иконка в трее и управление службой.
