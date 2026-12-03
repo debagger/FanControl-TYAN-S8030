@@ -1236,15 +1236,26 @@ select.input {
   cursor: default;
 }
 
+/* обороты и скважность — равноправные показатели в заголовке */
 .loop-rpm {
-  font-size: 10.5px;
-  color: var(--muted);
+  margin-left: auto;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
 .loop-rpm small {
-  margin-left: 1px;
-  font-size: 8.5px;
-  color: rgba(255, 255, 255, 0.32);
+  margin-left: 2px;
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.loop-sep {
+  margin: 0 -2px;
+  font-size: 13px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.22);
 }
