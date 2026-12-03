@@ -509,7 +509,7 @@ body {
 
 .loop-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
@@ -1100,4 +1100,63 @@ select.input {
 .gear:hover {
   background: rgba(255, 255, 255, 0.06);
   color: var(--text);
+}
+.loop-sources {
+  display: grid;
+  gap: 1px;
+  margin-top: 12px;
+}
+
+.loop-sources-head {
+  margin-bottom: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.loop-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 56px 78px 44px;
+  align-items: center;
+  gap: 8px;
+  height: 21px;
+  font-size: 12px;
+  border-bottom: 1px solid rgba(27, 34, 43, 0.4);
+}
+
+.loop-source:last-child {
+  border-bottom: none;
+}
+
+.loop-source-name {
+  color: var(--text-dim);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.loop-source-value {
+  text-align: right;
+  color: var(--text);
+}
+
+.loop-source-threshold {
+  text-align: right;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.loop-source-state {
+  text-align: right;
+  font-size: 11px;
+}
+
+.state-over {
+  color: var(--warn);
+}
+
+.state-ok {
+  color: var(--muted);
 }

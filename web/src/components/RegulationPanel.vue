@@ -27,6 +27,14 @@ interface Threshold {
   band: number
 }
 
+/** Один регулируемый параметр: имя датчика, текущее значение и порог. */
+interface LoopSource {
+  name: string
+  value: number | null
+  threshold: number
+  over: boolean
+}
+
 interface LoopBase {
   channel: number
   header: string
@@ -36,6 +44,7 @@ interface LoopBase {
   rpm: number | null
   hottest: number | null
   thresholds: Threshold[]
+  sources: LoopSource[]
   critical: number
   minPercent: number
   rampUp: number
@@ -52,9 +61,23 @@ const loopsBase = computed<LoopBase[]>(() => {
     .filter((fan) => fan.auto)
     .map((fan) => {
       const config = props.configs.find((c) => c.channel === fan.channel)
-      const temperatures = (config?.sources ?? [])
-        .map((source) => byName.get(source.sensorName)?.value)
-        .filter((value): value is number => value !== undefined && Number.isFinite(value))
+
+      // Каждый источник считается отдельно: пользователь должен видеть, по каким
+      // датчикам идёт регулирование и какой из них сейчас выше своего порога.
+      const sources: LoopSource[] = (config?.sources ?? []).map((source) => {
+        const reading = byName.get(source.sensorName)
+        const value = reading && Number.isFinite(reading.value) ? reading.value : null
+        return {
+          name: source.sensorName,
+          value,
+          threshold: source.thresholdC,
+          over: value !== null && value > source.thresholdC,
+        }
+      })
+
+      const temperatures = sources
+        .map((source) => source.value)
+        .filter((value): value is number => value !== null)
 
       return {
         channel: fan.channel,
@@ -65,6 +88,7 @@ const loopsBase = computed<LoopBase[]>(() => {
         rpm: props.rpms[fan.header] ?? null,
         hottest: temperatures.length ? Math.max(...temperatures) : null,
         thresholds: (config?.sources ?? []).map((s) => ({ value: s.thresholdC, band: s.bandC })),
+        sources,
         critical: config?.criticalC ?? 95,
         minPercent: config?.minPercent ?? 25,
         rampUp: config?.rampUpPercentPerSecond ?? 0,
@@ -107,9 +131,9 @@ function trendLabel(trend: Loop['trend']): string {
   return trend === 'up' ? '↑ повышаются' : trend === 'down' ? '↓ снижаются' : '→ держатся'
 }
 
-function thresholdLabel(loop: Loop): string {
-  if (!loop.thresholds.length) return '—'
-  return loop.thresholds.map((t) => `${t.value}°`).join(' / ')
+/** Подписи датчиков читаемее без служебных суффиксов BMC. */
+function pretty(name: string): string {
+  return name.replace(/_Value$/, '').replace(/_/g, ' ')
 }
 </script>
 
@@ -189,11 +213,20 @@ function thresholdLabel(loop: Loop): string {
           </div>
         </div>
 
-        <footer class="loop-stats">
-          <div class="stat">
-            <span class="stat-label">Порог</span>
-            <span class="stat-value mono">{{ thresholdLabel(loop) }}</span>
+        <div class="loop-sources">
+          <span class="loop-sources-head">Регулируется по</span>
+
+          <div v-for="source in loop.sources" :key="source.name" class="loop-source">
+            <span class="loop-source-name" :title="source.name">{{ pretty(source.name) }}</span>
+            <span class="loop-source-value mono">{{ source.value !== null ? source.value.toFixed(1) + '°' : '—' }}</span>
+            <span class="loop-source-threshold mono">порог {{ source.threshold }}°</span>
+            <span class="loop-source-state" :class="source.over ? 'state-over' : 'state-ok'">
+              {{ source.over ? 'выше' : 'ниже' }}
+            </span>
           </div>
+        </div>
+
+        <footer class="loop-stats">
           <div class="stat">
             <span class="stat-label">Цель</span>
             <span class="stat-value mono">{{ loop.target ?? '—' }}<small>%</small></span>
