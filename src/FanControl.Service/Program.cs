@@ -7,8 +7,8 @@ using Microsoft.Extensions.Hosting.WindowsServices;
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,
-    // Under the SCM the working directory is C:\Windows\System32, so the content root
-    // has to follow the executable or wwwroot and appsettings.json are never found.
+    // Под SCM рабочий каталог — C:\Windows\System32, поэтому корень содержимого
+    // обязан следовать за exe, иначе не найдутся wwwroot и appsettings.json.
     ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null,
 });
 
@@ -16,12 +16,24 @@ builder.Host.UseWindowsService();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
-// Loopback only: this is a local administration surface, not a network service.
+// Только петля: это локальная административная поверхность, а не сетевой сервис.
 builder.WebHost.UseUrls("http://127.0.0.1:5080");
 
 builder.Services.AddSingleton<IpmiAccessor>();
 builder.Services.AddSingleton<CimSensorSource>();
+
+// Через фабрику, а не AddSingleton<T>(): у конструктора есть необязательный каталог,
+// а встроенный контейнер не умеет подставлять значения по умолчанию.
+builder.Services.AddSingleton(sp => new SettingsStore(sp.GetRequiredService<ILogger<SettingsStore>>()));
+
+builder.Services.AddSingleton<RegulationRuntime>();
+
+// BoardProfile обязан быть в DI: /api/profile принимает его как параметр, а любой
+// незарегистрированный сложный параметр minimal API трактует как тело запроса и
+// роняет построение ВСЕЙ таблицы маршрутов — тогда 500 отвечают все эндпоинты.
 builder.Services.AddSingleton(BoardProfile.TyanS8030());
+
+builder.Services.AddHostedService<RegulationLoop>();
 
 var app = builder.Build();
 
@@ -61,8 +73,7 @@ app.MapGet("/api/sensors", (CimSensorSource source) =>
     }
     catch (Exception ex)
     {
-        // A failed read must never surface as a 500 with no explanation: the UI needs to
-        // distinguish "sensors are broken" from "nothing to show".
+        // Ошибка оборудования — это 503 с объяснением, а не 500 без текста.
         return Results.Problem(detail: ex.Message, title: "Не удалось прочитать датчики BMC", statusCode: 503);
     }
 });
@@ -71,9 +82,57 @@ app.MapGet("/api/profile", (BoardProfile profile) => new BoardProfileDto(
     profile.BoardName,
     profile.Channels.Select(c => new FanChannelDto(c.Channel, c.Header, c.Controllable, c.RpmSensorName, c.Notes)).ToList()));
 
-app.MapPost("/api/fans/{channel:int}", (int channel, int? duty, IpmiAccessor ipmi) =>
+app.MapGet("/api/settings", (SettingsStore store) => Results.Ok(store.Current));
+
+app.MapPut("/api/settings", (FanControlSettings settings, SettingsStore store) =>
+{
+    try
+    {
+        return Results.Ok(store.Replace(settings));
+    }
+    catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException)
+    {
+        return Results.BadRequest(ex.Message);
+    }
+});
+
+app.MapGet("/api/status", (SettingsStore store, RegulationRuntime runtime) =>
+{
+    var settings = store.Current;
+    var snapshot = runtime.Snapshot();
+
+    var fans = settings.Fans
+        .OrderBy(f => f.Channel)
+        .Select(f =>
+        {
+            snapshot.Decisions.TryGetValue(f.Channel, out var decision);
+            return new FanStatusDto(
+                f.Channel,
+                f.Header,
+                f.IsAuto,
+                decision?.DutyPercent,
+                decision?.Failsafe ?? false,
+                decision?.Reason);
+        })
+        .ToList();
+
+    return Results.Ok(new StatusDto(snapshot.Active, snapshot.Error, snapshot.LastTick, settings.PeriodSeconds, fans));
+});
+
+app.MapPost("/api/fans/{channel:int}", (int channel, int? duty, SettingsStore store, IpmiAccessor ipmi) =>
 {
     if (duty is null) return Results.BadRequest("Параметр duty обязателен (0..100).");
+
+    var fan = store.Current.Fans.FirstOrDefault(f => f.Channel == channel);
+    if (fan is null) return Results.BadRequest($"Неизвестный канал {channel}.");
+
+    // Авторегулирование выключает ручное управление для этого вентилятора:
+    // иначе пользователь и служба перебивали бы друг друга каждые две секунды.
+    if (fan.IsAuto)
+    {
+        return Results.BadRequest(
+            $"Канал {channel} ({fan.Header}) под авторегулированием. Уберите источники температуры в настройках, чтобы управлять вручную.");
+    }
 
     var transport = ipmi.TryGetTransport();
     if (transport is null) return Results.Problem(detail: ipmi.Error, title: "IPMI недоступен", statusCode: 503);
@@ -90,7 +149,7 @@ app.MapPost("/api/fans/{channel:int}", (int channel, int? duty, IpmiAccessor ipm
     }
 });
 
-app.MapPost("/api/fans/all", (int? duty, IpmiAccessor ipmi, BoardProfile profile) =>
+app.MapPost("/api/fans/all", (int? duty, SettingsStore store, IpmiAccessor ipmi) =>
 {
     if (duty is null) return Results.BadRequest("Параметр duty обязателен (0..100).");
 
@@ -98,10 +157,11 @@ app.MapPost("/api/fans/all", (int? duty, IpmiAccessor ipmi, BoardProfile profile
     if (transport is null) return Results.Problem(detail: ipmi.Error, title: "IPMI недоступен", statusCode: 503);
 
     var actuator = new OemFanActuator(transport);
-    var results = profile.Controllable
-        .Select(c =>
+    var results = store.Current.Fans
+        .Where(f => !f.IsAuto)
+        .Select(f =>
         {
-            var r = actuator.SetDuty(c.Channel, duty.Value);
+            var r = actuator.SetDuty(f.Channel, duty.Value);
             return new FanWriteResultDto(r.Channel, r.DutyPercent, r.CompletionCode, r.IsSuccess);
         })
         .ToList();
@@ -111,7 +171,7 @@ app.MapPost("/api/fans/all", (int? duty, IpmiAccessor ipmi, BoardProfile profile
 
 app.MapFallbackToFile("index.html");
 
-app.Logger.LogInformation("FanControl Service запущен: {Urls}", "http://127.0.0.1:5080");
+app.Logger.LogInformation("FanControl Service запущен на http://127.0.0.1:5080");
 app.Run();
 
 internal sealed record BmcInfoDto(
@@ -128,3 +188,18 @@ internal sealed record FanChannelDto(int Channel, string Header, bool Controllab
 internal sealed record BoardProfileDto(string BoardName, IReadOnlyList<FanChannelDto> Channels);
 
 internal sealed record FanWriteResultDto(int Channel, int DutyPercent, byte CompletionCode, bool IsSuccess);
+
+internal sealed record FanStatusDto(
+    int Channel,
+    string Header,
+    bool Auto,
+    int? DutyPercent,
+    bool Failsafe,
+    string? Reason);
+
+internal sealed record StatusDto(
+    bool Active,
+    string? Error,
+    DateTimeOffset? LastTick,
+    int PeriodSeconds,
+    IReadOnlyList<FanStatusDto> Fans);
