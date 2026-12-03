@@ -158,6 +158,7 @@ function pretty(name: string): string {
           </span>
           <span v-if="loop.failsafe" class="chip chip-sm chip-alarm">failsafe</span>
           <button class="gear" title="Настройки регулирования" @click="emit('configure', loop.channel)">⚙</button>
+          <span class="loop-rpm mono">{{ loop.rpm ?? '—' }}<small>rpm</small></span>
           <span class="loop-duty mono">{{ loop.duty ?? '—' }}<small>%</small></span>
         </header>
 
@@ -234,7 +235,6 @@ function pretty(name: string): string {
 
         <footer class="loop-stats">
           <span><i>цель</i> {{ loop.target ?? '—' }}%</span>
-          <span>{{ loop.rpm ?? '—' }} rpm</span>
           <span><i>мин</i> {{ loop.minPercent }}%</span>
           <span>{{ loop.rampUp }}/{{ loop.rampDown }} %/с</span>
           <span class="loop-trend" :class="'trend-' + loop.trend">{{ trendLabel(loop.trend) }}</span>
