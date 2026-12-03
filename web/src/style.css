@@ -1259,3 +1259,20 @@ select.input {
   line-height: 1;
   color: rgba(255, 255, 255, 0.22);
 }
+/* регулируемые параметры: теплее — выше порога, спокойнее — ниже */
+.loop-source.src-over .loop-source-value {
+  color: #e9b872;
+  font-weight: 600;
+}
+
+.loop-source.src-over .loop-source-state {
+  color: rgba(233, 184, 114, 0.85);
+}
+
+.loop-source.src-ok .loop-source-value {
+  color: #7fce9b;
+}
+
+.loop-source.src-ok .loop-source-state {
+  color: rgba(127, 206, 155, 0.7);
+}

@@ -224,7 +224,12 @@ function pretty(name: string): string {
         <div class="loop-sources">
           <span class="loop-sources-head">регулируется по</span>
 
-          <div v-for="source in loop.sources" :key="source.name" class="loop-source">
+          <div
+            v-for="source in loop.sources"
+            :key="source.name"
+            class="loop-source"
+            :class="source.over ? 'src-over' : 'src-ok'"
+          >
             <span class="loop-source-name" :title="source.name">{{ pretty(source.name) }}</span>
             <span class="loop-source-value mono">{{ source.value !== null ? source.value.toFixed(1) + '°' : '—' }}</span>
             <span class="loop-source-threshold mono">/ {{ source.threshold }}°</span>
