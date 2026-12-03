@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FanControl.Cli/FanControl.Cli.csproj" />
+    <Project Path="src/FanControl.Core/FanControl.Core.csproj" />
+    <Project Path="src/FanControl.Ipmi/FanControl.Ipmi.csproj" />
+    <Project Path="src/FanControl.Service/FanControl.Service.csproj" />
+  </Folder>
+</Solution>

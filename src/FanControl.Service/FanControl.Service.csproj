@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\FanControl.Core\FanControl.Core.csproj" />
+    <ProjectReference Include="..\FanControl.Ipmi\FanControl.Ipmi.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="11.0.0" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <!--
+    Vite writes the built UI into wwwroot. In .NET 10 the Web SDK keeps wwwroot as
+    static web assets and does NOT copy it into the build output; the runtime manifest
+    that points back at the source tree is only honoured in Development. A service runs
+    in Production from its own directory, so the files must be physically there.
+  -->
+  <ItemGroup>
+    <Content Update="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

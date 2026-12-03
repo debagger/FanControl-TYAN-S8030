@@ -1,0 +1,24 @@
+# .NET build output
+bin/
+obj/
+*.user
+*.suo
+.vs/
+
+# publish / packaging artifacts
+publish/
+artifacts/
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Vite output: generated into the service project, rebuilt before publish
+src/FanControl.Service/wwwroot/
+
+# logs produced by hardware probes and verification runs
+*.log
+
+# probe output that can be regenerated from tools/
+tools/sensors.json
