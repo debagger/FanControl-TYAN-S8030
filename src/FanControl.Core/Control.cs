@@ -84,7 +84,14 @@ public sealed class FanSettings
 }
 
 /// <summary>Решение регулятора по одному вентилятору за один такт.</summary>
-public sealed record FanDecision(int DutyPercent, bool Failsafe, string Reason, double? HottestC);
+/// <param name="DutyPercent">Фактическая скважность после ограничения скорости.</param>
+/// <param name="TargetPercent">Скважность, к которой регулятор идёт (<paramref name="DutyPercent"/> догоняет её).</param>
+public sealed record FanDecision(
+    int DutyPercent,
+    bool Failsafe,
+    string Reason,
+    double? HottestC,
+    int TargetPercent);
 
 /// <summary>
 /// Регулятор одного вентилятора.
@@ -143,13 +150,13 @@ public sealed class FanController
         if (missing.Count > 0)
         {
             _current = 100;
-            return new FanDecision(100, true, $"нет данных: {string.Join(", ", missing)}", hottest);
+            return new FanDecision(100, true, $"нет данных: {string.Join(", ", missing)}", hottest, 100);
         }
 
         if (hottest is { } critical && critical >= _settings.CriticalC)
         {
             _current = 100;
-            return new FanDecision(100, true, $"критическая температура {critical:0.#} °C", hottest);
+            return new FanDecision(100, true, $"критическая температура {critical:0.#} °C", hottest, 100);
         }
 
         var boundedTarget = Math.Clamp(target, _settings.MinPercent, 100);
@@ -161,7 +168,7 @@ public sealed class FanController
             ? $"{t:0.#} °C -> {duty}%"
             : $"нет источников -> {duty}%";
 
-        return new FanDecision(duty, false, reason, hottest);
+        return new FanDecision(duty, false, reason, hottest, boundedTarget);
     }
 
     /// <summary>Целевая скважность по одному источнику температуры.</summary>

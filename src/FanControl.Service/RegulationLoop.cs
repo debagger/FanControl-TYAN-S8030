@@ -20,7 +20,7 @@ namespace FanControl.Service;
 /// </summary>
 public sealed class RegulationLoop(
     SettingsStore store,
-    CimSensorSource sensors,
+    SensorSampler sampler,
     IpmiAccessor ipmi,
     RegulationRuntime runtime,
     ILogger<RegulationLoop> logger) : BackgroundService
@@ -44,6 +44,7 @@ public sealed class RegulationLoop(
 
                 var settings = store.Current;
                 var period = TimeSpan.FromSeconds(Math.Clamp(settings.PeriodSeconds, 1, 60));
+                var tickStart = Stopwatch.GetTimestamp();
 
                 try
                 {
@@ -57,9 +58,13 @@ public sealed class RegulationLoop(
                     runtime.Report(new Dictionary<int, FanDecision>(), DateTimeOffset.Now, ex.Message, settings.PeriodSeconds);
                 }
 
+                // Период считается от начала такта: чтение датчиков уже съело часть времени.
+                var remaining = period - Stopwatch.GetElapsedTime(tickStart);
+                if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
+
                 try
                 {
-                    await Task.Delay(period, stoppingToken);
+                    await Task.Delay(remaining, stoppingToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -83,17 +88,9 @@ public sealed class RegulationLoop(
             return;
         }
 
-        IReadOnlyList<SensorReading> readings;
-        try
-        {
-            readings = sensors.Read();
-        }
-        catch (Exception ex)
-        {
-            // Пустой список приводит к failsafe: отсутствие данных не равно «холодно».
-            logger.LogError(ex, "Датчики не прочитаны");
-            readings = [];
-        }
+        // Чтение всех датчиков BMC занимает секунды, поэтому выдерживаем период
+        // как «начало такта к началу следующего», а не «чтение + пауза».
+        var readings = sampler.Refresh();
 
         var actuator = new OemFanActuator(transport);
         var decisions = new Dictionary<int, FanDecision>();

@@ -1,300 +1,178 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import {
-  Chart,
-  CategoryScale,
-  Filler,
-  Legend,
-  LineController,
-  LineElement,
-  LinearScale,
-  PointElement,
-  Tooltip,
-} from 'chart.js'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from './api'
-import type { BmcInfo, BoardProfile, SensorReading } from './types'
+import type { BmcInfo, FanConfigDto, FanStatus, SensorReading, SettingsDto, StatusDto } from './types'
+import { baseName, DEFAULT_PINS } from './lib/format'
+import DashboardView, { type HistoryPoint } from './components/DashboardView.vue'
+import DetailsView from './components/DetailsView.vue'
 
-Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryScale, Tooltip, Legend, Filler)
-
-const POLL_MS = 3000
-const HISTORY_POINTS = 40
-const CHART_SERIES = ['CPU_Tctl', 'MB_Air_Inlet', 'SYS_Air_Outlet']
+const POLL_MS = 2000
+const HISTORY_POINTS = 60
 
 const info = ref<BmcInfo | null>(null)
-const profile = ref<BoardProfile | null>(null)
 const sensors = ref<SensorReading[]>([])
+const status = ref<StatusDto | null>(null)
+const settings = ref<SettingsDto | null>(null)
 const error = ref<string | null>(null)
-const lastUpdate = ref<Date | null>(null)
-const busyChannel = ref<number | null>(null)
 const notice = ref<string | null>(null)
-const drafts = ref<Record<number, number>>({})
+const updatedAt = ref<Date | null>(null)
+const view = ref<'dashboard' | 'details'>('dashboard')
+const history = ref<HistoryPoint[]>([])
 
-const temperatures = computed(() => sensors.value.filter((s) => s.kind === 'Temperature'))
-const tachometers = computed(() => sensors.value.filter((s) => s.kind === 'Rpm'))
-const voltages = computed(() => sensors.value.filter((s) => s.kind === 'Voltage'))
-const controllableChannels = computed(() => profile.value?.channels.filter((c) => c.controllable) ?? [])
-
-/** Sensor names arrive as "CPU_FAN(96.0.32)"; the parenthetical is noise in the UI. */
-function displayName(name: string): string {
-  return name.replace(/\s*\([^)]*\)\s*$/, '')
-}
-
-function rpmFor(sensorName: string | null): number | null {
-  if (!sensorName) return null
-  const reading = sensors.value.find((s) => displayName(s.name) === sensorName)
-  return reading ? Math.round(reading.value) : null
-}
-
-function draftFor(channel: number): number {
-  return drafts.value[channel] ?? 50
-}
-
-function setDraft(channel: number, value: number): void {
-  drafts.value = { ...drafts.value, [channel]: value }
-}
-
-async function applyDuty(channel: number): Promise<void> {
-  busyChannel.value = channel
-  notice.value = null
-  try {
-    const result = await api.setDuty(channel, draftFor(channel))
-    notice.value = result.isSuccess
-      ? `Канал ${channel}: задано ${result.dutyPercent}% (CC=0x${result.completionCode.toString(16).toUpperCase()})`
-      : `Канал ${channel}: BMC отклонил запрос — код 0x${result.completionCode.toString(16).toUpperCase()}`
-  } catch (e) {
-    notice.value = `Ошибка записи: ${(e as Error).message}`
-  } finally {
-    busyChannel.value = null
-  }
-}
-
-const historyLabels = ref<string[]>([])
-const historyValues = ref<Record<string, number[]>>({})
-
-const canvas = ref<HTMLCanvasElement | null>(null)
-let chart: Chart | null = null
-
-function pushHistory(sample: SensorReading[]): void {
-  const label = new Date().toLocaleTimeString('ru-RU')
-  historyLabels.value = [...historyLabels.value, label].slice(-HISTORY_POINTS)
-
-  const next: Record<string, number[]> = { ...historyValues.value }
-  for (const series of CHART_SERIES) {
-    const reading = sample.find((s) => displayName(s.name) === series)
-    const previous = next[series] ?? []
-    next[series] = [...previous, reading ? Math.round(reading.value * 10) / 10 : Number.NaN].slice(-HISTORY_POINTS)
-  }
-  historyValues.value = next
-}
-
-function buildChart(): void {
-  if (!canvas.value) return
-
-  const palette: Record<string, string> = {
-    CPU_Tctl: '#ff6b6b',
-    MB_Air_Inlet: '#4dabf7',
-    SYS_Air_Outlet: '#ffd43b',
-  }
-
-  chart = new Chart(canvas.value, {
-    type: 'line',
-    data: {
-      labels: historyLabels.value,
-      datasets: CHART_SERIES.map((series) => ({
-        label: series,
-        data: historyValues.value[series] ?? [],
-        borderColor: palette[series],
-        backgroundColor: palette[series],
-        borderWidth: 2,
-        pointRadius: 0,
-        tension: 0.3,
-        spanGaps: true,
-      })),
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: false,
-      interaction: { mode: 'index', intersect: false },
-      scales: {
-        y: {
-          title: { display: true, text: '°C' },
-          grid: { color: 'rgba(255,255,255,0.06)' },
-          ticks: { color: '#9aa4b2' },
-        },
-        x: {
-          grid: { display: false },
-          ticks: { color: '#9aa4b2', maxTicksLimit: 8 },
-        },
-      },
-      plugins: { legend: { labels: { color: '#e6e9ef', boxWidth: 12 } } },
-    },
-  })
-}
-
-watch([historyLabels, historyValues], () => {
-  if (!chart) return
-  chart.data.labels = historyLabels.value
-  chart.data.datasets.forEach((dataset, index) => {
-    const series = CHART_SERIES[index]
-    dataset.data = historyValues.value[series] ?? []
-  })
-  chart.update('none')
+const pins = computed<string[]>(() => {
+  const stored = settings.value?.ui?.dashboardPins
+  return Array.isArray(stored) ? (stored as string[]) : DEFAULT_PINS
 })
+
+const configs = computed<FanConfigDto[]>(() => settings.value?.fans ?? [])
+const fans = computed<FanStatus[]>(() => status.value?.fans ?? [])
+
+const rpms = computed<Record<string, number | null>>(() => {
+  const map: Record<string, number | null> = {}
+  for (const fan of fans.value) {
+    const sensor = sensors.value.find((s) => baseName(s.name) === fan.header)
+    map[fan.header] = sensor ? Math.round(sensor.value) : null
+  }
+  return map
+})
+
+const health = computed(() => {
+  if (error.value) return { text: 'нет связи со службой', cls: 'chip-alarm' }
+  if (info.value && !info.value.ipmiAvailable) return { text: 'IPMI недоступен', cls: 'chip-alarm' }
+  if (status.value?.error) return { text: status.value.error, cls: 'chip-warn' }
+  return { text: 'работает', cls: 'chip-ok' }
+})
+
+const updatedText = computed(() =>
+  updatedAt.value ? `обновлено ${updatedAt.value.toLocaleTimeString('ru-RU')}` : 'ожидание данных',
+)
+
+function flash(text: string): void {
+  notice.value = text
+  window.setTimeout(() => {
+    if (notice.value === text) notice.value = null
+  }, 2600)
+}
 
 async function refresh(): Promise<void> {
   try {
-    const sample = await api.sensors()
-    sensors.value = sample
-    pushHistory(sample)
-    lastUpdate.value = new Date()
+    const [nextSensors, nextStatus] = await Promise.all([api.sensors(), api.status()])
+    sensors.value = nextSensors
+    status.value = nextStatus
     error.value = null
+
+    const now = new Date()
+    updatedAt.value = now
+
+    const temps: Record<string, number> = {}
+    for (const sensor of nextSensors) {
+      if (sensor.kind === 'Temperature') temps[baseName(sensor.name)] = sensor.value
+    }
+
+    history.value = [
+      ...history.value,
+      { label: now.toLocaleTimeString('ru-RU', { hour12: false }), temps },
+    ].slice(-HISTORY_POINTS)
   } catch (e) {
     error.value = (e as Error).message
+  }
+}
+
+async function togglePin(name: string): Promise<void> {
+  if (!settings.value) return
+
+  const current = pins.value
+  const next = current.includes(name) ? current.filter((value) => value !== name) : [...current, name]
+
+  try {
+    settings.value = await api.saveSettings({
+      ...settings.value,
+      ui: { ...(settings.value.ui ?? {}), dashboardPins: next },
+    })
+    flash(next.includes(name) ? `«${name}» добавлен на дашборд` : `«${name}» убран с дашборда`)
+  } catch (e) {
+    flash(`Не сохранено: ${(e as Error).message}`)
+  }
+}
+
+async function applyDuty(channel: number, duty: number): Promise<void> {
+  try {
+    const result = await api.setDuty(channel, duty)
+    flash(
+      result.isSuccess
+        ? `Канал ${channel}: задано ${result.dutyPercent}%`
+        : `Канал ${channel}: BMC отклонил запрос (0x${result.completionCode.toString(16).toUpperCase()})`,
+    )
+  } catch (e) {
+    flash((e as Error).message)
   }
 }
 
 let timer: number | undefined
 
 onMounted(async () => {
-  buildChart()
   try {
-    info.value = await api.info()
-    profile.value = await api.profile()
+    const [nextInfo, nextSettings] = await Promise.all([api.info(), api.settings()])
+    info.value = nextInfo
+    settings.value = nextSettings
   } catch (e) {
     error.value = (e as Error).message
   }
+
   await refresh()
   timer = window.setInterval(refresh, POLL_MS)
 })
 
 onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
-  chart?.destroy()
 })
 </script>
 
 <template>
-  <div class="page">
+  <div class="app">
     <header class="topbar">
-      <div>
-        <h1>Управление вентиляторами</h1>
-        <p class="subtitle">
-          {{ info?.boardName ?? 'плата не определена' }}
-          <template v-if="info?.firmware"> · BMC {{ info.firmware }}</template>
-          <template v-if="info?.ipmiVersion"> · IPMI {{ info.ipmiVersion }}</template>
-        </p>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div class="brand-text">
+          <h1>Fan Control</h1>
+          <p>
+            {{ info?.boardName ?? 'плата не определена' }}
+            <template v-if="info?.firmware"> · BMC {{ info.firmware }}</template>
+            <template v-if="info?.ipmiVersion"> · IPMI {{ info.ipmiVersion }}</template>
+          </p>
+        </div>
       </div>
-      <div class="status">
-        <span class="dot" :class="error ? 'dot-bad' : 'dot-ok'"></span>
-        <span v-if="error">{{ error }}</span>
-        <span v-else-if="lastUpdate">обновлено {{ lastUpdate.toLocaleTimeString('ru-RU') }}</span>
-        <span v-else>ожидание данных…</span>
+
+      <nav class="tabs" aria-label="Экраны">
+        <button class="tab" :class="{ 'tab-active': view === 'dashboard' }" @click="view = 'dashboard'">
+          Дашборд
+        </button>
+        <button class="tab" :class="{ 'tab-active': view === 'details' }" @click="view = 'details'">
+          Подробно
+        </button>
+      </nav>
+
+      <div class="topbar-meta">
+        <span class="chip" :class="health.cls">{{ health.text }}</span>
+        <span class="updated">{{ updatedText }}</span>
       </div>
     </header>
 
-    <p v-if="info && !info.ipmiAvailable" class="alert alert-warn">
-      IPMI недоступен: {{ info.error }} — управление вентиляторами работать не будет.
-    </p>
+    <DashboardView
+      v-if="view === 'dashboard'"
+      :pins="pins"
+      :sensors="sensors"
+      :fans="fans"
+      :configs="configs"
+      :rpms="rpms"
+      :history="history"
+      @apply="applyDuty"
+    />
 
-    <section class="panel">
-      <h2>Температуры</h2>
-      <div class="cards">
-        <article v-for="sensor in temperatures" :key="sensor.id" class="card">
-          <span class="card-label">{{ displayName(sensor.name) }}</span>
-          <span class="card-value">{{ sensor.value.toFixed(1) }}<small>{{ sensor.unit }}</small></span>
-          <span v-if="sensor.criticalHigh" class="card-hint">критично {{ sensor.criticalHigh.toFixed(0) }}{{ sensor.unit }}</span>
-        </article>
-      </div>
-    </section>
+    <DetailsView v-else :sensors="sensors" :pins="pins" @toggle="togglePin" />
 
-    <section class="panel">
-      <h2>Динамика температур</h2>
-      <div class="chart-wrap">
-        <canvas ref="canvas"></canvas>
-      </div>
-    </section>
-
-    <section class="panel">
-      <h2>Вентиляторы</h2>
-      <table class="grid-table">
-        <thead>
-          <tr>
-            <th>Разъём</th>
-            <th>Канал</th>
-            <th>Обороты</th>
-            <th>Скважность</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="channel in profile?.channels ?? []" :key="channel.channel">
-            <td>
-              {{ channel.header }}
-              <span v-if="!channel.controllable" class="tag tag-muted">не управляется</span>
-            </td>
-            <td class="mono">{{ channel.channel }}</td>
-            <td class="mono">
-              <template v-if="rpmFor(channel.rpmSensorName) !== null">
-                {{ rpmFor(channel.rpmSensorName) }} RPM
-              </template>
-              <template v-else><span class="muted">—</span></template>
-            </td>
-            <td>
-              <template v-if="channel.controllable">
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  :value="draftFor(channel.channel)"
-                  @input="setDraft(channel.channel, Number(($event.target as HTMLInputElement).value))"
-                />
-                <span class="mono">{{ draftFor(channel.channel) }}%</span>
-              </template>
-              <span v-else class="muted">PWM не поддерживается</span>
-            </td>
-            <td>
-              <button
-                v-if="channel.controllable"
-                :disabled="busyChannel !== null"
-                @click="applyDuty(channel.channel)"
-              >
-                {{ busyChannel === channel.channel ? '…' : 'Применить' }}
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-if="notice" class="alert">{{ notice }}</p>
-      <p class="hint">
-        На этой прошивке BMC нет режима «авто»: после остановки службы уставку нужно вернуть вручную.
-        Каналы без PWM-поддержки (3-контактные вентиляторы) в список управления не попадают.
-      </p>
-    </section>
-
-    <section class="panel">
-      <h2>Обороты вентиляторов</h2>
-      <div class="cards">
-        <article v-for="sensor in tachometers" :key="sensor.id" class="card">
-          <span class="card-label">{{ displayName(sensor.name) }}</span>
-          <span class="card-value">{{ Math.round(sensor.value) }}<small>{{ sensor.unit }}</small></span>
-        </article>
-      </div>
-    </section>
-
-    <section class="panel">
-      <h2>Напряжения</h2>
-      <div class="cards">
-        <article v-for="sensor in voltages" :key="sensor.id" class="card card-tight">
-          <span class="card-label">{{ displayName(sensor.name) }}</span>
-          <span class="card-value">{{ sensor.value.toFixed(2) }}<small>{{ sensor.unit }}</small></span>
-        </article>
-      </div>
-    </section>
-
-    <footer class="footer">
-      Каналов под управлением: {{ controllableChannels.length }} из {{ profile?.channels.length ?? 0 }}
-    </footer>
+    <transition name="toast">
+      <p v-if="notice" class="toast">{{ notice }}</p>
+    </transition>
   </div>
 </template>

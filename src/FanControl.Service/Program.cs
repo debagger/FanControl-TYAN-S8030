@@ -21,6 +21,7 @@ builder.WebHost.UseUrls("http://127.0.0.1:5080");
 
 builder.Services.AddSingleton<IpmiAccessor>();
 builder.Services.AddSingleton<CimSensorSource>();
+builder.Services.AddSingleton<SensorSampler>();
 
 // Через фабрику, а не AddSingleton<T>(): у конструктора есть необязательный каталог,
 // а встроенный контейнер не умеет подставлять значения по умолчанию.
@@ -65,17 +66,15 @@ app.MapGet("/api/info", (IpmiAccessor ipmi) =>
     }
 });
 
-app.MapGet("/api/sensors", (CimSensorSource source) =>
+app.MapGet("/api/sensors", (SensorSampler sampler) =>
 {
-    try
-    {
-        return Results.Ok(source.Read());
-    }
-    catch (Exception ex)
-    {
-        // Ошибка оборудования — это 503 с объяснением, а не 500 без текста.
-        return Results.Problem(detail: ex.Message, title: "Не удалось прочитать датчики BMC", statusCode: 503);
-    }
+    // Отдаём последний снимок: перечисление CIM-провайдера занимает секунды, и делать
+    // его на каждый HTTP-запрос нельзя — параллельные запросы накладываются и висят.
+    var readings = sampler.Get(TimeSpan.FromSeconds(30));
+
+    return readings.Count == 0
+        ? Results.Problem(detail: "BMC не вернул ни одного датчика", title: "Нет данных", statusCode: 503)
+        : Results.Ok(readings);
 });
 
 app.MapGet("/api/profile", (BoardProfile profile) => new BoardProfileDto(
@@ -111,6 +110,7 @@ app.MapGet("/api/status", (SettingsStore store, RegulationRuntime runtime) =>
                 f.Header,
                 f.IsAuto,
                 decision?.DutyPercent,
+                decision?.TargetPercent,
                 decision?.Failsafe ?? false,
                 decision?.Reason);
         })
@@ -194,6 +194,7 @@ internal sealed record FanStatusDto(
     string Header,
     bool Auto,
     int? DutyPercent,
+    int? TargetPercent,
     bool Failsafe,
     string? Reason);
 

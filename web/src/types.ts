@@ -21,17 +21,22 @@ export interface BmcInfo {
   error: string | null
 }
 
-export interface FanChannel {
+export interface FanStatus {
   channel: number
   header: string
-  controllable: boolean
-  rpmSensorName: string | null
-  notes: string | null
+  auto: boolean
+  dutyPercent: number | null
+  targetPercent: number | null
+  failsafe: boolean
+  reason: string | null
 }
 
-export interface BoardProfile {
-  boardName: string
-  channels: FanChannel[]
+export interface StatusDto {
+  active: boolean
+  error: string | null
+  lastTick: string | null
+  periodSeconds: number
+  fans: FanStatus[]
 }
 
 export interface FanWriteResult {
@@ -39,4 +44,34 @@ export interface FanWriteResult {
   dutyPercent: number
   completionCode: number
   isSuccess: boolean
+}
+
+export interface TemperatureSourceDto {
+  sensorName: string
+  thresholdC: number
+  bandC: number
+}
+
+export interface FanConfigDto {
+  channel: number
+  header: string
+  mode: 'Manual' | 'Auto'
+  manualPercent: number
+  minPercent: number
+  rampUpPercentPerSecond: number
+  rampDownPercentPerSecond: number
+  criticalC: number
+  sources: TemperatureSourceDto[]
+  isAuto: boolean
+}
+
+export interface SettingsDto {
+  periodSeconds: number
+  fans: FanConfigDto[]
+  /** Узел целиком принадлежит интерфейсу: служба хранит его, не разбирая. */
+  ui: Record<string, unknown>
+}
+
+export interface UiPrefs {
+  dashboardPins?: string[]
 }

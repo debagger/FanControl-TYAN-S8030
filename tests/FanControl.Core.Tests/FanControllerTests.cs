@@ -61,6 +61,9 @@ public sealed class FanControllerTests
         var decision = controller.Update([Temp("CPU_Tctl_Value", 80)], TimeSpan.FromSeconds(2));
 
         Assert.Equal(28, decision.DutyPercent);
+
+        // Цель при этом уже 100 %: именно это показывает схема регулирования.
+        Assert.Equal(100, decision.TargetPercent);
     }
 
     [Fact]

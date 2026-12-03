@@ -1,4 +1,4 @@
-import type { BmcInfo, BoardProfile, FanWriteResult, SensorReading } from './types'
+import type { BmcInfo, FanWriteResult, SensorReading, SettingsDto, StatusDto } from './types'
 
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url)
@@ -11,12 +11,28 @@ async function getJson<T>(url: string): Promise<T> {
 export const api = {
   info: () => getJson<BmcInfo>('/api/info'),
   sensors: () => getJson<SensorReading[]>('/api/sensors'),
-  profile: () => getJson<BoardProfile>('/api/profile'),
+  status: () => getJson<StatusDto>('/api/status'),
+  settings: () => getJson<SettingsDto>('/api/settings'),
+
+  async saveSettings(settings: SettingsDto): Promise<SettingsDto> {
+    const response = await fetch('/api/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    })
+    if (!response.ok) {
+      const detail = await response.text()
+      throw new Error(detail || `HTTP ${response.status}`)
+    }
+    return (await response.json()) as SettingsDto
+  },
 
   async setDuty(channel: number, duty: number): Promise<FanWriteResult> {
     const response = await fetch(`/api/fans/${channel}?duty=${duty}`, { method: 'POST' })
     if (!response.ok) {
-      throw new Error(`setDuty(${channel}) -> HTTP ${response.status}`)
+      // Сервер объясняет отказ текстом (например, канал под авторегулированием).
+      const detail = await response.text()
+      throw new Error(detail || `HTTP ${response.status}`)
     }
     return (await response.json()) as FanWriteResult
   },
