@@ -128,7 +128,7 @@ function position(value: number, critical: number): number {
 }
 
 function trendLabel(trend: Loop['trend']): string {
-  return trend === 'up' ? '↑ повышаются' : trend === 'down' ? '↓ снижаются' : '→ держатся'
+  return trend === 'up' ? '↑ растут' : trend === 'down' ? '↓ падают' : '→ ровно'
 }
 
 /** Подписи датчиков читаемее без служебных суффиксов BMC. */
@@ -146,8 +146,8 @@ function pretty(name: string): string {
 
     <div class="loop-list">
       <p v-if="!loops.length" class="empty">
-        Ни один вентилятор не переведён в авторежим. Настройте источники температуры
-        на экране «Подробно».
+        Ни один вентилятор не переведён в авторежим. Включите авто в таблице вентиляторов
+        и настройте источники температуры.
       </p>
 
       <article v-for="loop in loops" :key="loop.channel" class="loop-card">
@@ -156,13 +156,9 @@ function pretty(name: string): string {
             {{ loop.header }}
             <em class="fan-channel">CH{{ loop.channel }}</em>
           </span>
-          <span class="loop-badges">
-            <span class="chip chip-sm chip-auto">авто</span>
-            <span v-if="loop.failsafe" class="chip chip-sm chip-alarm">failsafe</span>
-          </span>
+          <span v-if="loop.failsafe" class="chip chip-sm chip-alarm">failsafe</span>
           <button class="gear" title="Настройки регулирования" @click="emit('configure', loop.channel)">⚙</button>
           <span class="loop-duty mono">{{ loop.duty ?? '—' }}<small>%</small></span>
-          <span class="loop-trend" :class="'trend-' + loop.trend">{{ trendLabel(loop.trend) }}</span>
         </header>
 
         <div class="gauge">
@@ -184,23 +180,33 @@ function pretty(name: string): string {
             :key="'tick' + index"
             class="gauge-tick"
             :style="{ left: position(threshold.value, loop.critical) + '%' }"
+          ></div>
+
+          <span
+            v-for="(threshold, index) in loop.thresholds"
+            :key="'ticklabel' + index"
+            class="gauge-tick-label"
+            :style="{ left: position(threshold.value, loop.critical) + '%' }"
+            >{{ threshold.value }}°</span
           >
-            <span class="gauge-tick-label">{{ threshold.value }}°</span>
-          </div>
 
           <div
             v-if="loop.hottest !== null"
             class="gauge-temp"
             :class="{ 'gauge-temp-hot': loop.hottest >= loop.critical }"
             :style="{ left: position(loop.hottest, loop.critical) + '%' }"
+          ></div>
+
+          <span
+            v-if="loop.hottest !== null"
+            class="gauge-temp-label mono"
+            :style="{ left: position(loop.hottest, loop.critical) + '%' }"
+            >{{ loop.hottest.toFixed(1) }}°</span
           >
-            <span class="gauge-temp-label mono">{{ loop.hottest.toFixed(1) }}°</span>
-          </div>
 
           <span class="gauge-bound gauge-bound-min">{{ DOMAIN_MIN }}°</span>
           <span class="gauge-bound gauge-bound-max">{{ loop.critical }}°</span>
         </div>
-
         <div class="duty">
           <div class="duty-track">
             <div class="duty-fill" :style="{ width: (loop.duty ?? 0) + '%' }"></div>
@@ -214,12 +220,12 @@ function pretty(name: string): string {
         </div>
 
         <div class="loop-sources">
-          <span class="loop-sources-head">Регулируется по</span>
+          <span class="loop-sources-head">регулируется по</span>
 
           <div v-for="source in loop.sources" :key="source.name" class="loop-source">
             <span class="loop-source-name" :title="source.name">{{ pretty(source.name) }}</span>
             <span class="loop-source-value mono">{{ source.value !== null ? source.value.toFixed(1) + '°' : '—' }}</span>
-            <span class="loop-source-threshold mono">порог {{ source.threshold }}°</span>
+            <span class="loop-source-threshold mono">/ {{ source.threshold }}°</span>
             <span class="loop-source-state" :class="source.over ? 'state-over' : 'state-ok'">
               {{ source.over ? 'выше' : 'ниже' }}
             </span>
@@ -227,22 +233,12 @@ function pretty(name: string): string {
         </div>
 
         <footer class="loop-stats">
-          <div class="stat">
-            <span class="stat-label">Цель</span>
-            <span class="stat-value mono">{{ loop.target ?? '—' }}<small>%</small></span>
-          </div>
-          <div class="stat">
-            <span class="stat-label">Обороты</span>
-            <span class="stat-value mono">{{ loop.rpm ?? '—' }}<small>rpm</small></span>
-          </div>
+          <span><i>цель</i> {{ loop.target ?? '—' }}%</span>
+          <span>{{ loop.rpm ?? '—' }} rpm</span>
+          <span><i>мин</i> {{ loop.minPercent }}%</span>
+          <span>{{ loop.rampUp }}/{{ loop.rampDown }} %/с</span>
+          <span class="loop-trend" :class="'trend-' + loop.trend">{{ trendLabel(loop.trend) }}</span>
         </footer>
-
-        <div class="loop-settings">
-          <span><i>Минимум</i> {{ loop.minPercent }}%</span>
-          <span><i>Подъём</i> {{ loop.rampUp }} %/с</span>
-          <span><i>Спад</i> {{ loop.rampDown }} %/с</span>
-          <span><i>Критическая</i> {{ loop.critical }} °C</span>
-        </div>
       </article>
     </div>
   </article>

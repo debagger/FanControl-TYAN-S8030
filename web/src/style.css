@@ -1,3 +1,5 @@
+/* FanControl — оформление интерфейса */
+
 :root {
   --bg: #0a0c0f;
   --panel: #101419;
@@ -347,156 +349,153 @@ body {
 /* ---------- схема регулирования ---------- */
 
 .loop-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex: 1 1 auto;
-  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-content: start;
   overflow: auto;
-  padding: 10px 12px 12px;
-}
-
-.loop-list::-webkit-scrollbar {
-  width: 6px;
-}
-
-.loop-list::-webkit-scrollbar-thumb {
-  background: #232c37;
-  border-radius: 3px;
+  min-height: 0;
 }
 
 .loop-card {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 5px;
+  padding: 8px 10px 9px;
+  background: rgba(255, 255, 255, 0.018);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel-2);
-  padding: 12px 14px 10px;
+  border-radius: 8px;
 }
 
 .loop-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
 }
 
 .loop-name {
-  font-size: 13px;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.loop-badges {
-  display: flex;
-  gap: 4px;
+.loop-head .gear {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
 }
 
 .loop-duty {
-  margin-left: auto;
-  font-size: 24px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: -0.02em;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .loop-duty small {
-  margin-left: 2px;
-  font-size: 12px;
+  margin-left: 1px;
+  font-size: 9px;
+  font-weight: 500;
   color: var(--muted);
 }
 
 .loop-trend {
-  width: 104px;
-  text-align: right;
-  font-size: 11px;
-}
-
-.trend-up {
-  color: var(--warn);
-}
-.trend-down {
-  color: var(--accent);
-}
-.trend-steady {
+  font-size: 10px;
+  white-space: nowrap;
   color: var(--muted);
 }
 
+.trend-up {
+  color: #ffd489;
+}
+
+.trend-down {
+  color: #8ff0b5;
+}
+
+/* шкала температур: тонкая, подписи только по краям */
 .gauge {
   position: relative;
-  height: 54px;
-  margin: 16px 0 4px;
+  height: 34px;
 }
 
 .gauge-track {
   position: absolute;
+  top: 14px;
   left: 0;
   right: 0;
-  top: 20px;
-  height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(90deg, #16324d 0%, #1f5c46 45%, #6b5520 74%, #6b2624 100%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #2c5f8a 0%, #3f7f4f 45%, #8a7a2c 72%, #8a3a3a 100%);
+  opacity: 0.55;
 }
 
 .gauge-band {
   position: absolute;
-  top: 19px;
-  height: 8px;
-  border-radius: 2px;
-  background: rgba(240, 180, 41, 0.2);
-  border: 1px solid rgba(240, 180, 41, 0.35);
+  top: 12px;
+  height: 7px;
+  border-radius: 3px;
+  background: rgba(77, 163, 255, 0.18);
+  border: 1px solid rgba(77, 163, 255, 0.28);
 }
 
 .gauge-tick {
   position: absolute;
-  top: 16px;
+  top: 10px;
   width: 1px;
-  height: 14px;
-  background: rgba(255, 255, 255, 0.4);
+  height: 11px;
+  background: rgba(255, 255, 255, 0.45);
 }
 
 .gauge-tick-label {
   position: absolute;
-  top: 32px;
-  left: 0;
+  top: 0;
   transform: translateX(-50%);
-  font-size: 10px;
-  color: var(--text-dim);
+  font-size: 9px;
+  line-height: 1;
+  color: var(--muted);
   white-space: nowrap;
 }
 
 .gauge-temp {
   position: absolute;
-  top: 15px;
-  width: 12px;
-  height: 12px;
-  margin-left: -6px;
+  top: 12px;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px rgba(77, 163, 255, 0.25);
 }
 
 .gauge-temp-hot {
-  background: var(--danger);
-  box-shadow: 0 0 0 3px rgba(239, 83, 80, 0.18);
+  background: #ef5350;
+  box-shadow: 0 0 0 2px rgba(239, 83, 80, 0.25);
 }
 
 .gauge-temp-label {
   position: absolute;
-  top: -15px;
-  left: 50%;
+  top: 22px;
   transform: translateX(-50%);
-  font-size: 11px;
-  font-weight: 600;
-  color: #fff;
+  font-size: 9.5px;
+  line-height: 1;
+  color: var(--text);
   white-space: nowrap;
 }
 
 .gauge-bound {
   position: absolute;
-  top: 32px;
-  font-size: 10px;
-  color: var(--muted);
+  top: 22px;
+  font-size: 8.5px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.28);
 }
 
 .gauge-bound-min {
@@ -507,83 +506,102 @@ body {
   right: 0;
 }
 
-.loop-stats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-
-.loop-settings {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 18px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(27, 34, 43, 0.7);
-  font-size: 11px;
-  color: var(--text-dim);
-}
-
-.loop-settings i {
-  margin-right: 4px;
-  font-style: normal;
-  color: var(--muted);
-}
-
+/* полоса скважности */
 .duty {
-  margin: 16px 0 14px;
+  position: relative;
+  height: 7px;
+  margin-bottom: 1px;
 }
 
 .duty-track {
   position: relative;
-  height: 8px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
 }
 
 .duty-fill {
   height: 100%;
-  border-radius: 4px;
-  background: linear-gradient(90deg, #2d6dbd, #4da3ff);
-  transition: width 0.4s ease;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #2f6fa8, #4da3ff);
+  transition: width 0.4s linear;
 }
 
 .duty-target {
   position: absolute;
-  top: -3px;
-  width: 2px;
-  height: 14px;
-  border-radius: 1px;
-  background: #fff;
-  transform: translateX(-1px);
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12);
+  top: -2px;
+  width: 1.5px;
+  height: 9px;
+  margin-left: -0.75px;
+  background: rgba(255, 255, 255, 0.65);
 }
 
-.stat {
-  display: grid;
+/* регулируемые параметры: строка на датчик */
+.loop-sources {
+  display: flex;
+  flex-direction: column;
   gap: 1px;
 }
 
-.stat-label {
-  font-size: 10px;
+.loop-sources-head {
+  font-size: 8.5px;
+  font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: rgba(255, 255, 255, 0.32);
 }
 
-.stat-value {
-  font-size: 14px;
-  font-weight: 500;
+.loop-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: baseline;
+  gap: 5px;
+  height: 14px;
+  font-size: 10.5px;
 }
 
-.stat-value small {
-  margin-left: 3px;
+.loop-source-name {
+  color: var(--text-dim);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.loop-source-value {
+  color: var(--text);
+}
+
+.loop-source-threshold {
   font-size: 10px;
   color: var(--muted);
 }
 
+.loop-source-state {
+  font-size: 9.5px;
+}
+
+.state-over {
+  color: var(--warn);
+}
+
+.state-ok {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+/* параметры контура одной строкой */
+.loop-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 9px;
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+.loop-stats i {
+  font-style: normal;
+  color: rgba(255, 255, 255, 0.32);
+}
 /* ---------- вентиляторы ---------- */
 
 .panel-fans {
