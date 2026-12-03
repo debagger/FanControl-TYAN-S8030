@@ -7,6 +7,7 @@ const props = defineProps<{
   rpms: Record<string, number | null>
   /** Сохранённая ручная скважность по каналам — чтобы слайдер не начинал с 50 %. */
   manual: Record<number, number>
+  capabilities: Record<number, string>
 }>()
 
 const emit = defineEmits<{
@@ -67,6 +68,8 @@ const rows = computed(() =>
             {{ row.auto ? 'авто' : 'ручной' }}
           </span>
           <span v-if="row.failsafe" class="chip chip-sm chip-alarm">failsafe</span>
+          <span v-if="capabilities[row.channel] === 'NotControllable'" class="chip chip-sm chip-warn">не управляется</span>
+          <span v-else-if="capabilities[row.channel] === 'NoFan'" class="chip chip-sm chip-manual">нет вентилятора</span>
         </span>
 
         <span class="num mono">

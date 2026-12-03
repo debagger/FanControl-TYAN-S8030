@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { FanConfigDto, SensorReading } from '../types'
+import type { FanConfigDto, ProbeResult, SensorReading } from '../types'
+import { api } from '../api'
 import { baseName } from '../lib/format'
 
 const props = defineProps<{
@@ -11,6 +12,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   save: [fan: FanConfigDto]
   close: []
+  probed: []
 }>()
 
 /** Копия для правки: отмена не должна менять сохранённые настройки. */
@@ -30,6 +32,28 @@ function addSource(): void {
 
 function removeSource(index: number): void {
   draft.value.sources.splice(index, 1)
+}
+
+const probing = ref(false)
+const probeResult = ref<ProbeResult | null>(null)
+
+/**
+ * Проверка канала занимает около двадцати секунд: плата не умеет сообщать, что
+ * подключено к разъёму, поэтому единственный достоверный признак — изменить
+ * скважность и посмотреть на тахометр.
+ */
+async function runProbe(): Promise<void> {
+  probing.value = true
+  probeResult.value = null
+
+  try {
+    probeResult.value = await api.probe(props.fan.channel)
+    emit('probed')
+  } catch (e) {
+    probeResult.value = { capability: 'Unknown', rpmHigh: null, rpmLow: null, message: (e as Error).message }
+  } finally {
+    probing.value = false
+  }
 }
 
 const error = computed(() => {
@@ -124,6 +148,18 @@ function save(): void {
           когда все источники ниже своих порогов. Полоса 0 — ступенька; больше нуля — плавный
           рост внутри полосы.
         </p>
+
+        <div class="probe">
+          <button class="btn" :disabled="probing || fan.isAuto" @click="runProbe">
+            {{ probing ? 'Проверяем… (~20 с)' : 'Проверить канал' }}
+          </button>
+          <span v-if="probeResult" class="probe-result" :class="'probe-' + probeResult.capability">
+            {{ probeResult.message }}
+          </span>
+          <span v-else-if="fan.isAuto" class="probe-hint">
+            Проверка доступна в ручном режиме: в авто цикл перебивает уставку.
+          </span>
+        </div>
 
         <p v-if="error" class="form-error">{{ error }}</p>
       </div>

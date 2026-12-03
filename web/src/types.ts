@@ -62,6 +62,7 @@ export interface FanConfigDto {
   rampDownPercentPerSecond: number
   criticalC: number
   sources: TemperatureSourceDto[]
+  capability: FanCapability
   isAuto: boolean
 }
 
@@ -74,4 +75,13 @@ export interface SettingsDto {
 
 export interface UiPrefs {
   dashboardPins?: string[]
+}
+
+export type FanCapability = 'Unknown' | 'Controllable' | 'NotControllable' | 'NoFan'
+
+export interface ProbeResult {
+  capability: FanCapability
+  rpmHigh: number | null
+  rpmLow: number | null
+  message: string
 }

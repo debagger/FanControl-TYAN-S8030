@@ -12,6 +12,22 @@ public enum FanMode
 }
 
 /// <summary>
+/// Результат проверки канала: реагирует ли вентилятор на изменение скважности.
+/// <para>
+/// Нужен потому, что плата не умеет сообщать, что на разъёме: 3-контактный вентилятор
+/// крутится от напряжения и на ШИМ не реагирует, а интерфейс без этой проверки честно
+/// предлагает им управлять.
+/// </para>
+/// </summary>
+public enum FanCapability
+{
+    Unknown = 0,
+    Controllable = 1,
+    NotControllable = 2,
+    NoFan = 3,
+}
+
+/// <summary>
 /// Настройки одного вентилятора в файле конфигурации.
 /// <para>
 /// Режим не переключается отдельным флагом: наличие источников температуры и есть
@@ -35,6 +51,9 @@ public sealed class FanConfig
     public double CriticalC { get; set; } = 95;
 
     public List<TemperatureSource> Sources { get; set; } = [];
+
+    /// <summary>Заполняется проверкой канала; по умолчанию неизвестно.</summary>
+    public FanCapability Capability { get; set; } = FanCapability.Unknown;
 
     /// <summary>Вентилятор регулируется автоматически, и ручная запись для него запрещена.</summary>
     public bool IsAuto => Mode == FanMode.Auto && Sources.Count > 0;

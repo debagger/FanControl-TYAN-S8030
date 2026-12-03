@@ -28,6 +28,7 @@ builder.Services.AddSingleton<SensorSampler>();
 builder.Services.AddSingleton(sp => new SettingsStore(sp.GetRequiredService<ILogger<SettingsStore>>()));
 
 builder.Services.AddSingleton<RegulationRuntime>();
+builder.Services.AddSingleton<ChannelProbe>();
 
 // BoardProfile обязан быть в DI: /api/profile принимает его как параметр, а любой
 // незарегистрированный сложный параметр minimal API трактует как тело запроса и
@@ -169,6 +170,33 @@ app.MapPost("/api/fans/all", (int? duty, SettingsStore store, IpmiAccessor ipmi)
     return Results.Ok(results);
 });
 
+app.MapPost("/api/channels/{channel:int}/probe", async (int channel, SettingsStore store, ChannelProbe probe) =>
+{
+    var fan = store.Current.Fans.FirstOrDefault(f => f.Channel == channel);
+    if (fan is null) return Results.BadRequest($"Неизвестный канал {channel}.");
+
+    // В авторежиме цикл перебивал бы уставку во время проверки.
+    if (fan.IsAuto)
+    {
+        return Results.BadRequest(
+            $"Канал {channel} ({fan.Header}) под авторегулированием: переведите его в ручной режим перед проверкой.");
+    }
+
+    try
+    {
+        var result = await probe.RunAsync(fan, CancellationToken.None);
+
+        fan.Capability = result.Capability;
+        store.Replace(store.Current);
+
+        return Results.Ok(new ProbeResultDto(result.Capability.ToString(), result.RpmHigh, result.RpmLow, result.Message));
+    }
+    catch (IpmiUnavailableException ex)
+    {
+        return Results.Problem(detail: ex.Message, title: "IPMI недоступен", statusCode: 503);
+    }
+});
+
 app.MapFallbackToFile("index.html");
 
 app.Logger.LogInformation("FanControl Service запущен на http://127.0.0.1:5080");
@@ -188,6 +216,8 @@ internal sealed record FanChannelDto(int Channel, string Header, bool Controllab
 internal sealed record BoardProfileDto(string BoardName, IReadOnlyList<FanChannelDto> Channels);
 
 internal sealed record FanWriteResultDto(int Channel, int DutyPercent, byte CompletionCode, bool IsSuccess);
+
+internal sealed record ProbeResultDto(string Capability, int? RpmHigh, int? RpmLow, string Message);
 
 internal sealed record FanStatusDto(
     int Channel,

@@ -1160,3 +1160,38 @@ select.input {
 .state-ok {
   color: var(--muted);
 }
+
+.probe {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.probe-result {
+  flex: 1 1 260px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.probe-Controllable {
+  color: #8ff0b5;
+}
+
+.probe-NotControllable {
+  color: #ffd489;
+}
+
+.probe-NoFan {
+  color: var(--text-dim);
+}
+
+.probe-Unknown {
+  color: #ffb0ae;
+}
+
+.probe-hint {
+  flex: 1 1 260px;
+  font-size: 11.5px;
+  color: var(--muted);
+}

@@ -1,4 +1,4 @@
-import type { BmcInfo, FanWriteResult, SensorReading, SettingsDto, StatusDto } from './types'
+import type { BmcInfo, FanWriteResult, ProbeResult, SensorReading, SettingsDto, StatusDto } from './types'
 
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url)
@@ -25,6 +25,15 @@ export const api = {
       throw new Error(detail || `HTTP ${response.status}`)
     }
     return (await response.json()) as SettingsDto
+  },
+
+  async probe(channel: number): Promise<ProbeResult> {
+    const response = await fetch(`/api/channels/${channel}/probe`, { method: 'POST' })
+    if (!response.ok) {
+      const detail = await response.text()
+      throw new Error(detail || `HTTP ${response.status}`)
+    }
+    return (await response.json()) as ProbeResult
   },
 
   async setDuty(channel: number, duty: number): Promise<FanWriteResult> {

@@ -35,6 +35,13 @@ const configs = computed<FanConfigDto[]>(() => settings.value?.fans ?? [])
 const fans = computed<FanStatus[]>(() => status.value?.fans ?? [])
 
 /** Сохранённая ручная скважность: слайдер должен начинать с неё, а не с 50 %. */
+/** Результаты проверки каналов: показывают, чем на самом деле можно управлять. */
+const capabilities = computed<Record<number, string>>(() => {
+  const map: Record<number, string> = {}
+  for (const fan of settings.value?.fans ?? []) map[fan.channel] = fan.capability ?? 'Unknown'
+  return map
+})
+
 const manualPercents = computed<Record<number, number>>(() => {
   const map: Record<number, number> = {}
   for (const fan of settings.value?.fans ?? []) map[fan.channel] = fan.manualPercent
@@ -165,6 +172,14 @@ async function togglePin(name: string): Promise<void> {
 }
 
 async function applyDuty(channel: number, duty: number): Promise<void> {
+  const fan = settings.value?.fans.find((f) => f.channel === channel)
+
+  // Скважность нужно запомнить: иначе после перезагрузки страницы слайдер вернётся
+  // к старому значению, а вентилятор останется на записанной уставке.
+  if (fan && fan.manualPercent !== duty) {
+    const saved = await persist(withFan({ ...fan, manualPercent: duty }))
+    if (!saved) return
+  }
   try {
     const result = await api.setDuty(channel, duty)
     flash(
@@ -239,6 +254,15 @@ async function toggleMode(channel: number): Promise<void> {
   }
 }
 
+/** Результат проверки канала сохраняется службой — подтягиваем его, чтобы обновить метки. */
+async function reloadSettings(): Promise<void> {
+  try {
+    settings.value = await api.settings()
+  } catch {
+    // следующий опрос повторит
+  }
+}
+
 async function saveFanConfig(fan: FanConfigDto): Promise<void> {
   const saved = await persist(withFan({ ...fan, mode: 'Auto' }))
   configuring.value = null
@@ -303,6 +327,7 @@ onBeforeUnmount(() => {
       :configs="configs"
       :rpms="rpms"
       :manual="manualPercents"
+      :capabilities="capabilities"
       :history="history"
       @apply="applyDuty"
       @toggle="toggleMode"
@@ -316,6 +341,7 @@ onBeforeUnmount(() => {
       :fan="configuringFan"
       :sensors="sensors"
       @save="saveFanConfig"
+      @probed="reloadSettings"
       @close="configuring = null"
     />
 

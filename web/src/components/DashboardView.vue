@@ -20,6 +20,7 @@ const props = defineProps<{
   configs: FanConfigDto[]
   rpms: Record<string, number | null>
   manual: Record<number, number>
+  capabilities: Record<number, string>
   history: HistoryPoint[]
 }>()
 
@@ -137,6 +138,7 @@ const hottest = computed(() =>
           :fans="fans"
           :rpms="rpms"
           :manual="manual"
+          :capabilities="capabilities"
           @apply="(channel, duty) => emit('apply', channel, duty)"
           @toggle="(channel) => emit('toggle', channel)"
           @configure="(channel) => emit('configure', channel)"
