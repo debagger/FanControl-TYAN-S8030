@@ -386,9 +386,11 @@ body {
 }
 
 .loop-head .gear {
-  width: 20px;
-  height: 20px;
-  font-size: 11px;
+  width: 24px;
+  height: 24px;
+  margin-right: -6px;
+  font-size: 14px;
+  color: var(--text-dim);
 }
 
 .loop-duty {
