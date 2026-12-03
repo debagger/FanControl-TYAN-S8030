@@ -1,6 +1,7 @@
 ﻿# Собирает распространяемую папку приложения:
 #   web  ->  Vue-сборка в wwwroot службы
 #   служба + трей  ->  два self-contained exe в один каталог
+#   README.md  ->  инструкция по установке рядом с exe и уровнем выше
 #
 # Оба exe обязаны лежать рядом: трей ищет службу именно рядом с собой, по этому
 # признаку активируется пункт «Установить службу» в его меню.
@@ -34,6 +35,7 @@ if ([string]::IsNullOrWhiteSpace($Output)) {
 $web = Join-Path $PSScriptRoot 'web'
 $service = Join-Path $PSScriptRoot 'src\FanControl.Service\FanControl.Service.csproj'
 $tray = Join-Path $PSScriptRoot 'src\FanControl.Tray\FanControl.Tray.csproj'
+$readme = Join-Path $PSScriptRoot 'docs\installation.md'
 
 if (-not $SkipFrontend) {
     Step 'интерфейс: npm ci + сборка'
@@ -59,12 +61,29 @@ Step 'публикация трея'
 & dotnet publish $tray -c $Configuration -r win-x64 --self-contained true -o $Output --nologo
 if ($LASTEXITCODE -ne 0) { Fail 'публикация трея' }
 
+Step 'копирование README'
+if (-not (Test-Path $readme)) { Fail "не найден $readme" }
+
+# Копии пишутся в UTF-8 с BOM: инструкцию открывают блокнотом и читают из PowerShell,
+# а без BOM те показывают кириллицу мусором.
+$readmeText = [System.IO.File]::ReadAllText($readme, [System.Text.Encoding]::UTF8)
+$utf8Bom = New-Object System.Text.UTF8Encoding($true)
+[System.IO.File]::WriteAllText((Join-Path $Output 'README.md'), $readmeText, $utf8Bom)
+
+# Тот же файл уровнем выше: publish\README.md остаётся на месте, когда
+# publish\app пересобирается с нуля.
+$parent = Split-Path $Output -Parent
+if (-not [string]::IsNullOrWhiteSpace($parent) -and (Test-Path $parent)) {
+    [System.IO.File]::WriteAllText((Join-Path $parent 'README.md'), $readmeText, $utf8Bom)
+}
+
 Step 'проверка содержимого'
 $required = @(
     'FanControl.Service.exe',
     'FanControl.Tray.exe',
     'wwwroot\index.html',
     'appsettings.json',
+    'README.md',
     'coreclr.dll',
     'hostfxr.dll'
 )
