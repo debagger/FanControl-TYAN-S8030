@@ -5,6 +5,7 @@ import type { BmcInfo, FanConfigDto, FanStatus, SensorReading, SettingsDto, Stat
 import { baseName, DEFAULT_PINS } from './lib/format'
 import DashboardView, { type HistoryPoint } from './components/DashboardView.vue'
 import DetailsView from './components/DetailsView.vue'
+import SettingsView from './components/SettingsView.vue'
 
 const POLL_MS = 2000
 const HISTORY_POINTS = 60
@@ -16,7 +17,7 @@ const settings = ref<SettingsDto | null>(null)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const updatedAt = ref<Date | null>(null)
-const view = ref<'dashboard' | 'details'>('dashboard')
+const view = ref<'dashboard' | 'details' | 'settings'>('dashboard')
 const history = ref<HistoryPoint[]>([])
 
 const pins = computed<string[]>(() => {
@@ -55,6 +56,16 @@ function flash(text: string): void {
 }
 
 async function refresh(): Promise<void> {
+  // Настройки грузятся один раз при старте; если служба в этот момент была
+  // недоступна, экран настроек оставался пустым навсегда. Повторяем, пока не получим.
+  if (!settings.value) {
+    try {
+      settings.value = await api.settings()
+    } catch {
+      // повторим на следующем такте
+    }
+  }
+
   try {
     const [nextSensors, nextStatus] = await Promise.all([api.sensors(), api.status()])
     sensors.value = nextSensors
@@ -108,6 +119,20 @@ async function applyDuty(channel: number, duty: number): Promise<void> {
   }
 }
 
+async function saveSettings(next: SettingsDto, manualDuty: { channel: number; duty: number } | null): Promise<void> {
+  try {
+    settings.value = await api.saveSettings(next)
+
+    // Ручной канал служба не трогает, поэтому значение нужно записать самим —
+    // иначе пользователь сохранит 40 %, а вентилятор останется на прежней уставке.
+    if (manualDuty) await api.setDuty(manualDuty.channel, manualDuty.duty)
+
+    flash('Настройки сохранены')
+  } catch (e) {
+    flash(`Не сохранено: ${(e as Error).message}`)
+  }
+}
+
 let timer: number | undefined
 
 onMounted(async () => {
@@ -150,6 +175,9 @@ onBeforeUnmount(() => {
         <button class="tab" :class="{ 'tab-active': view === 'details' }" @click="view = 'details'">
           Подробно
         </button>
+        <button class="tab" :class="{ 'tab-active': view === 'settings' }" @click="view = 'settings'">
+          Настройки
+        </button>
       </nav>
 
       <div class="topbar-meta">
@@ -169,7 +197,15 @@ onBeforeUnmount(() => {
       @apply="applyDuty"
     />
 
-    <DetailsView v-else :sensors="sensors" :pins="pins" @toggle="togglePin" />
+    <DetailsView v-else-if="view === 'details'" :sensors="sensors" :pins="pins" @toggle="togglePin" />
+
+    <SettingsView
+      v-else-if="settings"
+      :settings="settings"
+      :sensors="sensors"
+      :fans="fans"
+      @save="saveSettings"
+    />
 
     <transition name="toast">
       <p v-if="notice" class="toast">{{ notice }}</p>
