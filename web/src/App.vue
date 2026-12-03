@@ -24,6 +24,8 @@ const notice = ref<string | null>(null)
 const updatedAt = ref<Date | null>(null)
 const view = ref<'dashboard' | 'details'>('dashboard')
 const configuring = ref<number | null>(null)
+/** Канал, который проверяется сейчас: повторный запуск проверки блокируется. */
+const probingChannel = ref<number | null>(null)
 const history = ref<HistoryPoint[]>(loadHistory())
 
 const pins = computed<string[]>(() => {
@@ -149,6 +151,16 @@ async function refresh(): Promise<void> {
     const cutoff = point.t - HISTORY_WINDOW_MS
     history.value = next.filter((entry) => entry.t >= cutoff)
     saveHistory()
+
+    // Раз в десять секунд подтягиваем настройки: проверка каналов при старте службы
+    // меняет возможности, и метки в таблице должны обновиться без перезагрузки страницы.
+    if (++settingsTick % 5 === 0) {
+      try {
+        settings.value = await api.settings()
+      } catch {
+        // следующий опрос повторит
+      }
+    }
   } catch (e) {
     error.value = (e as Error).message
   }
@@ -228,6 +240,12 @@ async function toggleMode(channel: number): Promise<void> {
   const fan = settings.value?.fans.find((f) => f.channel === channel)
   if (!fan) return
 
+  // Канал, который не реагирует на ШИМ, в авто не переводим: регулировать нечего.
+  if (fan.capability === 'NotControllable' || fan.capability === 'NoFan') {
+    flash(`${fan.header}: канал не управляется — сначала проверьте его в настройках`)
+    return
+  }
+
   if (fan.isAuto) {
     const runtime = status.value?.fans.find((f) => f.channel === channel)
     const currentDuty = runtime?.dutyPercent ?? fan.manualPercent
@@ -254,6 +272,25 @@ async function toggleMode(channel: number): Promise<void> {
   }
 }
 
+/**
+ * Повторная проверка канала: кнопка-чип в таблице и кнопка в диалоге.
+ * Занимает около двадцати секунд, поэтому на это время блокируем другие проверки.
+ */
+async function probeChannel(channel: number): Promise<void> {
+  if (probingChannel.value !== null) return
+
+  probingChannel.value = channel
+  try {
+    const result = await api.probe(channel)
+    flash(result.message)
+    await reloadSettings()
+  } catch (e) {
+    flash((e as Error).message)
+  } finally {
+    probingChannel.value = null
+  }
+}
+
 /** Результат проверки канала сохраняется службой — подтягиваем его, чтобы обновить метки. */
 async function reloadSettings(): Promise<void> {
   try {
@@ -270,6 +307,7 @@ async function saveFanConfig(fan: FanConfigDto): Promise<void> {
 }
 
 let timer: number | undefined
+let settingsTick = 0
 
 onMounted(async () => {
   try {
@@ -328,10 +366,12 @@ onBeforeUnmount(() => {
       :rpms="rpms"
       :manual="manualPercents"
       :capabilities="capabilities"
+      :probing="probingChannel"
       :history="history"
       @apply="applyDuty"
       @toggle="toggleMode"
       @configure="openConfig"
+      @probe="probeChannel"
     />
 
     <DetailsView v-else :sensors="sensors" :pins="pins" @toggle="togglePin" />

@@ -21,6 +21,7 @@ const props = defineProps<{
   rpms: Record<string, number | null>
   manual: Record<number, number>
   capabilities: Record<number, string>
+  probing: number | null
   history: HistoryPoint[]
 }>()
 
@@ -28,6 +29,7 @@ const emit = defineEmits<{
   apply: [channel: number, duty: number]
   toggle: [channel: number]
   configure: [channel: number]
+  probe: [channel: number]
 }>()
 
 const byName = computed(() => {
@@ -139,6 +141,8 @@ const hottest = computed(() =>
           :rpms="rpms"
           :manual="manual"
           :capabilities="capabilities"
+          :probing="probing"
+          @probe="(channel) => emit('probe', channel)"
           @apply="(channel, duty) => emit('apply', channel, duty)"
           @toggle="(channel) => emit('toggle', channel)"
           @configure="(channel) => emit('configure', channel)"

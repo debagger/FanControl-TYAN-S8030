@@ -36,6 +36,7 @@ builder.Services.AddSingleton<ChannelProbe>();
 builder.Services.AddSingleton(BoardProfile.TyanS8030());
 
 builder.Services.AddHostedService<RegulationLoop>();
+builder.Services.AddHostedService<StartupProbe>();
 
 var app = builder.Build();
 

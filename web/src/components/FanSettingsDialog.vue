@@ -56,6 +56,9 @@ async function runProbe(): Promise<void> {
   }
 }
 
+const capability = computed(() => probeResult.value?.capability ?? props.fan.capability)
+const operable = computed(() => capability.value !== 'NotControllable' && capability.value !== 'NoFan')
+
 const error = computed(() => {
   const fan = draft.value
 
@@ -85,7 +88,7 @@ const error = computed(() => {
 })
 
 function save(): void {
-  if (error.value) return
+  if (error.value || !operable.value) return
 
   const fan = draft.value
   fan.mode = 'Auto'
@@ -161,12 +164,17 @@ function save(): void {
           </span>
         </div>
 
+        <p v-if="!operable" class="form-hint">
+          Канал не управляется, поэтому авторегулирование недоступно. После замены вентилятора
+          проверьте канал заново этой же кнопкой.
+        </p>
+
         <p v-if="error" class="form-error">{{ error }}</p>
       </div>
 
       <footer class="modal-foot">
         <button class="btn" @click="emit('close')">Отмена</button>
-        <button class="btn btn-primary" :disabled="!!error" @click="save">Сохранить</button>
+        <button class="btn btn-primary" :disabled="!!error || !operable" @click="save">Сохранить</button>
       </footer>
     </section>
   </div>

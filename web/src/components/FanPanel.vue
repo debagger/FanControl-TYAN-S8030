@@ -7,17 +7,38 @@ const props = defineProps<{
   rpms: Record<string, number | null>
   /** Сохранённая ручная скважность по каналам — чтобы слайдер не начинал с 50 %. */
   manual: Record<number, number>
+  /** Результат проверки канала: не даёт управлять тем, что не реагирует на ШИМ. */
   capabilities: Record<number, string>
+  /** Канал, который проверяется прямо сейчас; блокирует повторный запуск. */
+  probing: number | null
 }>()
 
 const emit = defineEmits<{
   apply: [channel: number, duty: number]
   toggle: [channel: number]
   configure: [channel: number]
+  probe: [channel: number]
 }>()
 
 const drafts = ref<Record<number, number>>({})
 const busy = ref<number | null>(null)
+
+/**
+ * Каналом, который заведомо не реагирует на ШИМ (3-контактный вентилятор или пустой
+ * разъём), нельзя управлять: ни переключатель режима, ни слайдер не имеют смысла.
+ * Шестерёнка остаётся всегда — после замены вентилятора канал нужно проверить заново,
+ * и это единственный вход в диалог.
+ */
+function operable(channel: number): boolean {
+  const capability = props.capabilities[channel]
+  return capability !== 'NotControllable' && capability !== 'NoFan'
+}
+
+function reasonFor(channel: number): string {
+  return props.capabilities[channel] === 'NoFan'
+    ? 'На разъёме нет вентилятора'
+    : 'Вентилятор не реагирует на ШИМ (вероятно, 3-контактный)'
+}
 
 function draftFor(channel: number): number {
   return drafts.value[channel] ?? props.manual[channel] ?? 50
@@ -37,7 +58,15 @@ async function apply(channel: number): Promise<void> {
 }
 
 const rows = computed(() =>
-  props.fans.map((fan) => ({ ...fan, rpm: props.rpms[fan.header] ?? null })),
+  props.fans.map((fan) => {
+    const manageable = operable(fan.channel)
+    return {
+      ...fan,
+      rpm: props.rpms[fan.header] ?? null,
+      manageable,
+      blockedReason: manageable ? null : reasonFor(fan.channel),
+    }
+  }),
 )
 </script>
 
@@ -68,8 +97,21 @@ const rows = computed(() =>
             {{ row.auto ? 'авто' : 'ручной' }}
           </span>
           <span v-if="row.failsafe" class="chip chip-sm chip-alarm">failsafe</span>
-          <span v-if="capabilities[row.channel] === 'NotControllable'" class="chip chip-sm chip-warn">не управляется</span>
-          <span v-else-if="capabilities[row.channel] === 'NoFan'" class="chip chip-sm chip-manual">нет вентилятора</span>
+          <button
+            v-if="!row.manageable"
+            class="chip chip-sm chip-warn chip-action"
+            :disabled="probing !== null"
+            title="Проверить канал заново (~20 с)"
+            @click="emit('probe', row.channel)"
+          >
+            {{
+              probing === row.channel
+                ? 'проверяем…'
+                : capabilities[row.channel] === 'NoFan'
+                  ? 'нет вентилятора'
+                  : 'не управляется'
+            }}
+          </button>
         </span>
 
         <span class="num mono">
@@ -86,31 +128,40 @@ const rows = computed(() =>
           <button
             class="switch"
             :class="{ 'switch-on': row.auto }"
-            :title="row.auto ? 'Переключить в ручной режим' : 'Включить авторегулирование'"
+            :disabled="!row.manageable"
+            :title="
+              row.manageable
+                ? row.auto
+                  ? 'Переключить в ручной режим'
+                  : 'Включить авторегулирование'
+                : row.blockedReason + ': управление недоступно'
+            "
             @click="emit('toggle', row.channel)"
           >
             <span class="switch-knob"></span>
           </button>
 
-          <template v-if="row.auto">
-            <button class="gear" title="Настройки регулирования" @click="emit('configure', row.channel)">
-              ⚙
-            </button>
+          <button class="gear" title="Настройки и проверка канала" @click="emit('configure', row.channel)">
+            ⚙
+          </button>
+
+          <template v-if="row.manageable">
+            <template v-if="!row.auto">
+              <input
+                class="slider"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                :value="draftFor(row.channel)"
+                @input="setDraft(row.channel, Number(($event.target as HTMLInputElement).value))"
+              />
+              <span class="mono draft">{{ draftFor(row.channel) }}%</span>
+              <button class="btn" :disabled="busy !== null" @click="apply(row.channel)">Применить</button>
+            </template>
           </template>
 
-          <template v-else>
-            <input
-              class="slider"
-              type="range"
-              min="0"
-              max="100"
-              step="1"
-              :value="draftFor(row.channel)"
-              @input="setDraft(row.channel, Number(($event.target as HTMLInputElement).value))"
-            />
-            <span class="mono draft">{{ draftFor(row.channel) }}%</span>
-            <button class="btn" :disabled="busy !== null" @click="apply(row.channel)">Применить</button>
-          </template>
+          <span v-else class="blocked">{{ row.blockedReason }}</span>
         </span>
       </div>
     </div>
