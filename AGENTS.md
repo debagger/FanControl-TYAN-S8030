@@ -55,6 +55,11 @@
 - `PublishTrimmed` запрещён: он ломает `System.Management` (WMI/COM) и минимальные API ASP.NET Core.
 - Веб-интерфейс — **Vue 3 + TypeScript + Vite**; сборка пишется в `src/FanControl.Service/wwwroot`.
   Node — зависимость только этапа разработки.
+- Распространяемая папка собирается `.\build.ps1`: интерфейс, затем оба exe в один каталог.
+  Оба exe обязаны лежать рядом — трей ищет службу рядом с собой, и только тогда в его меню
+  активируется «Установить службу».
+- PowerShell-скрипты с кириллицей сохранять в UTF-8 **с BOM**: Windows PowerShell 5.1 без BOM
+  читает файл как ANSI, кириллица превращается в мусор и разбор скрипта падает.
 - Перед редактированием читать DOX-цепочку от корня до целевого пути. После значимых
   изменений обновлять затронутые `AGENTS.md`.
 
@@ -74,6 +79,8 @@ FanControl.Cli devid                # BMC отвечает, прошивка и 
 FanControl.Cli sensors fan          # обороты читаются
 tools\verify-cli.ps1                # смоук нового кода против реального BMC
 tools\verify-publish.ps1            # self-contained publish + запуск + проверка API/UI
+tools\verify-package.ps1            # проверка собранной папки publish\app
+.\build.ps1                         # собрать распространяемую папку целиком
 ```
 
 ## Child DOX Index
