@@ -5,17 +5,21 @@ import type { FanStatus } from '../types'
 const props = defineProps<{
   fans: FanStatus[]
   rpms: Record<string, number | null>
+  /** Сохранённая ручная скважность по каналам — чтобы слайдер не начинал с 50 %. */
+  manual: Record<number, number>
 }>()
 
 const emit = defineEmits<{
   apply: [channel: number, duty: number]
+  toggle: [channel: number]
+  configure: [channel: number]
 }>()
 
 const drafts = ref<Record<number, number>>({})
 const busy = ref<number | null>(null)
 
 function draftFor(channel: number): number {
-  return drafts.value[channel] ?? 50
+  return drafts.value[channel] ?? props.manual[channel] ?? 50
 }
 
 function setDraft(channel: number, value: number): void {
@@ -27,16 +31,13 @@ async function apply(channel: number): Promise<void> {
   try {
     emit('apply', channel, draftFor(channel))
   } finally {
-    // Кнопка остаётся занятой ровно на время запроса; родитель снимает блокировку
-    // через событие, поэтому здесь только короткая задержка от двойного клика.
     window.setTimeout(() => (busy.value = null), 350)
   }
 }
 
-const rows = computed(() => props.fans.map((fan) => ({
-  ...fan,
-  rpm: props.rpms[fan.header] ?? null,
-})))
+const rows = computed(() =>
+  props.fans.map((fan) => ({ ...fan, rpm: props.rpms[fan.header] ?? null })),
+)
 </script>
 
 <template>
@@ -70,7 +71,6 @@ const rows = computed(() => props.fans.map((fan) => ({
 
         <span class="num mono">
           <template v-if="row.auto && row.dutyPercent !== null">{{ row.dutyPercent }}%</template>
-          <template v-else-if="!row.auto"><span class="muted">—</span></template>
           <template v-else><span class="muted">—</span></template>
         </span>
 
@@ -80,9 +80,21 @@ const rows = computed(() => props.fans.map((fan) => ({
         </span>
 
         <span class="fan-control">
+          <button
+            class="switch"
+            :class="{ 'switch-on': row.auto }"
+            :title="row.auto ? 'Переключить в ручной режим' : 'Включить авторегулирование'"
+            @click="emit('toggle', row.channel)"
+          >
+            <span class="switch-knob"></span>
+          </button>
+
           <template v-if="row.auto">
-            <span class="muted small">управляется автоматически</span>
+            <button class="gear" title="Настройки регулирования" @click="emit('configure', row.channel)">
+              ⚙
+            </button>
           </template>
+
           <template v-else>
             <input
               class="slider"

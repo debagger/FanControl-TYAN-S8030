@@ -5,7 +5,7 @@ import type { BmcInfo, FanConfigDto, FanStatus, SensorReading, SettingsDto, Stat
 import { baseName, DEFAULT_PINS } from './lib/format'
 import DashboardView, { type HistoryPoint } from './components/DashboardView.vue'
 import DetailsView from './components/DetailsView.vue'
-import SettingsView from './components/SettingsView.vue'
+import FanSettingsDialog from './components/FanSettingsDialog.vue'
 
 const POLL_MS = 2000
 const HISTORY_POINTS = 60
@@ -17,7 +17,8 @@ const settings = ref<SettingsDto | null>(null)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const updatedAt = ref<Date | null>(null)
-const view = ref<'dashboard' | 'details' | 'settings'>('dashboard')
+const view = ref<'dashboard' | 'details'>('dashboard')
+const configuring = ref<number | null>(null)
 const history = ref<HistoryPoint[]>([])
 
 const pins = computed<string[]>(() => {
@@ -27,6 +28,18 @@ const pins = computed<string[]>(() => {
 
 const configs = computed<FanConfigDto[]>(() => settings.value?.fans ?? [])
 const fans = computed<FanStatus[]>(() => status.value?.fans ?? [])
+
+/** Сохранённая ручная скважность: слайдер должен начинать с неё, а не с 50 %. */
+const manualPercents = computed<Record<number, number>>(() => {
+  const map: Record<number, number> = {}
+  for (const fan of settings.value?.fans ?? []) map[fan.channel] = fan.manualPercent
+  return map
+})
+
+const configuringFan = computed<FanConfigDto | null>(() => {
+  if (configuring.value === null) return null
+  return settings.value?.fans.find((f) => f.channel === configuring.value) ?? null
+})
 
 const rpms = computed<Record<string, number | null>>(() => {
   const map: Record<string, number | null> = {}
@@ -119,18 +132,72 @@ async function applyDuty(channel: number, duty: number): Promise<void> {
   }
 }
 
-async function saveSettings(next: SettingsDto, manualDuty: { channel: number; duty: number } | null): Promise<void> {
+/** Документ настроек с заменённым одним каналом. */
+function withFan(updated: FanConfigDto): SettingsDto {
+  const current = settings.value
+  if (!current) throw new Error('настройки ещё не загружены')
+
+  return {
+    ...current,
+    fans: current.fans.map((fan) => (fan.channel === updated.channel ? updated : fan)),
+  }
+}
+
+async function persist(next: SettingsDto): Promise<boolean> {
   try {
     settings.value = await api.saveSettings(next)
-
-    // Ручной канал служба не трогает, поэтому значение нужно записать самим —
-    // иначе пользователь сохранит 40 %, а вентилятор останется на прежней уставке.
-    if (manualDuty) await api.setDuty(manualDuty.channel, manualDuty.duty)
-
-    flash('Настройки сохранены')
+    return true
   } catch (e) {
     flash(`Не сохранено: ${(e as Error).message}`)
+    return false
   }
+}
+
+function openConfig(channel: number): void {
+  configuring.value = channel
+}
+
+/**
+ * Переключение ручной/авто из таблицы вентиляторов.
+ * <p>
+ * Включение авто без настроенных источников бессмысленно, поэтому первый раз оно
+ * открывает диалог. Переключение в ручной фиксирует текущую скорость: цикл перестаёт
+ * трогать канал, и без явной записи вентилятор остался бы на неизвестной уставке.
+ */
+async function toggleMode(channel: number): Promise<void> {
+  const fan = settings.value?.fans.find((f) => f.channel === channel)
+  if (!fan) return
+
+  if (fan.isAuto) {
+    const runtime = status.value?.fans.find((f) => f.channel === channel)
+    const currentDuty = runtime?.dutyPercent ?? fan.manualPercent
+
+    if (await persist(withFan({ ...fan, mode: 'Manual', manualPercent: currentDuty }))) {
+      try {
+        await api.setDuty(channel, currentDuty)
+        flash(`${fan.header}: ручной режим, зафиксировано ${currentDuty} %`)
+      } catch (e) {
+        flash((e as Error).message)
+      }
+    }
+    return
+  }
+
+  if (fan.sources.length === 0) {
+    // Первое включение: сначала настройки, иначе регулировать не по чему.
+    configuring.value = channel
+    return
+  }
+
+  if (await persist(withFan({ ...fan, mode: 'Auto' }))) {
+    flash(`${fan.header}: авторегулирование включено`)
+  }
+}
+
+async function saveFanConfig(fan: FanConfigDto): Promise<void> {
+  const saved = await persist(withFan({ ...fan, mode: 'Auto' }))
+  configuring.value = null
+  if (saved) flash(`${fan.header}: авторегулирование включено`)
 }
 
 let timer: number | undefined
@@ -175,9 +242,6 @@ onBeforeUnmount(() => {
         <button class="tab" :class="{ 'tab-active': view === 'details' }" @click="view = 'details'">
           Подробно
         </button>
-        <button class="tab" :class="{ 'tab-active': view === 'settings' }" @click="view = 'settings'">
-          Настройки
-        </button>
       </nav>
 
       <div class="topbar-meta">
@@ -193,18 +257,21 @@ onBeforeUnmount(() => {
       :fans="fans"
       :configs="configs"
       :rpms="rpms"
+      :manual="manualPercents"
       :history="history"
       @apply="applyDuty"
+      @toggle="toggleMode"
+      @configure="openConfig"
     />
 
-    <DetailsView v-else-if="view === 'details'" :sensors="sensors" :pins="pins" @toggle="togglePin" />
+    <DetailsView v-else :sensors="sensors" :pins="pins" @toggle="togglePin" />
 
-    <SettingsView
-      v-else-if="settings"
-      :settings="settings"
+    <FanSettingsDialog
+      v-if="configuringFan"
+      :fan="configuringFan"
       :sensors="sensors"
-      :fans="fans"
-      @save="saveSettings"
+      @save="saveFanConfig"
+      @close="configuring = null"
     />
 
     <transition name="toast">

@@ -10,6 +10,8 @@ const props = defineProps<{
   rpms: Record<string, number | null>
 }>()
 
+const emit = defineEmits<{ configure: [channel: number] }>()
+
 /** Нижняя граница шкалы температур, °C. Ниже неё всё равно никто не работает. */
 const DOMAIN_MIN = 20
 
@@ -134,6 +136,7 @@ function thresholdLabel(loop: Loop): string {
             <span class="chip chip-sm chip-auto">авто</span>
             <span v-if="loop.failsafe" class="chip chip-sm chip-alarm">failsafe</span>
           </span>
+          <button class="gear" title="Настройки регулирования" @click="emit('configure', loop.channel)">⚙</button>
           <span class="loop-duty mono">{{ loop.duty ?? '—' }}<small>%</small></span>
           <span class="loop-trend" :class="'trend-' + loop.trend">{{ trendLabel(loop.trend) }}</span>
         </header>

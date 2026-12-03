@@ -17,10 +17,15 @@ const props = defineProps<{
   fans: FanStatus[]
   configs: FanConfigDto[]
   rpms: Record<string, number | null>
+  manual: Record<number, number>
   history: HistoryPoint[]
 }>()
 
-const emit = defineEmits<{ apply: [channel: number, duty: number] }>()
+const emit = defineEmits<{
+  apply: [channel: number, duty: number]
+  toggle: [channel: number]
+  configure: [channel: number]
+}>()
 
 const byName = computed(() => {
   const map = new Map<string, SensorReading>()
@@ -126,11 +131,24 @@ const hottest = computed(() =>
           <TrendChart :labels="chartLabels" :series="chartSeries" />
         </article>
 
-        <FanPanel :fans="fans" :rpms="rpms" @apply="(channel, duty) => emit('apply', channel, duty)" />
+        <FanPanel
+          :fans="fans"
+          :rpms="rpms"
+          :manual="manual"
+          @apply="(channel, duty) => emit('apply', channel, duty)"
+          @toggle="(channel) => emit('toggle', channel)"
+          @configure="(channel) => emit('configure', channel)"
+        />
       </section>
 
       <section class="column">
-        <RegulationPanel :fans="fans" :configs="configs" :sensors="sensors" :rpms="rpms" />
+        <RegulationPanel
+          :fans="fans"
+          :configs="configs"
+          :sensors="sensors"
+          :rpms="rpms"
+          @configure="(channel) => emit('configure', channel)"
+        />
 
         <article class="panel panel-hot">
           <header class="panel-head">

@@ -131,7 +131,9 @@ public sealed class RegulationLoop(
 
         // Настройки поменялись: сохраняем текущую скважность как стартовую, иначе
         // правка порога вызывала бы скачок к 100 %.
-        var initial = _controllers.TryGetValue(fan.Channel, out var previous) ? previous.Controller.CurrentDuty : 100;
+        var initial = _controllers.TryGetValue(fan.Channel, out var previous)
+            ? previous.Controller.CurrentDuty
+            : _lastWritten.TryGetValue(fan.Channel, out var last) ? last : 100;
         var controller = new FanController(fan.ToFanSettings(), initial);
         _controllers[fan.Channel] = (fan, controller);
 
