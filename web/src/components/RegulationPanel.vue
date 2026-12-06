@@ -22,16 +22,16 @@ const DOMAIN_MIN = 20
 const previousDuty = new Map<number, number>()
 const trends = ref<Record<number, Loop['trend']>>({})
 
-interface Threshold {
-  value: number
-  band: number
-}
-
-/** Один регулируемый параметр: имя датчика, текущее значение и порог. */
+/**
+ * Один регулируемый параметр: имя датчика, текущее значение и его собственный порог.
+ * Шкала своя у каждого датчика — иначе на одном поле не показать, где у каждого
+ * источника его порог и как близко к нему датчик сейчас подошёл.
+ */
 interface LoopSource {
   name: string
   value: number | null
   threshold: number
+  band: number
   over: boolean
 }
 
@@ -42,8 +42,6 @@ interface LoopBase {
   target: number | null
   failsafe: boolean
   rpm: number | null
-  hottest: number | null
-  thresholds: Threshold[]
   sources: LoopSource[]
   critical: number
   minPercent: number
@@ -71,13 +69,10 @@ const loopsBase = computed<LoopBase[]>(() => {
           name: source.sensorName,
           value,
           threshold: source.thresholdC,
+          band: source.bandC,
           over: value !== null && value > source.thresholdC,
         }
       })
-
-      const temperatures = sources
-        .map((source) => source.value)
-        .filter((value): value is number => value !== null)
 
       return {
         channel: fan.channel,
@@ -86,8 +81,6 @@ const loopsBase = computed<LoopBase[]>(() => {
         target: fan.targetPercent ?? null,
         failsafe: fan.failsafe,
         rpm: props.rpms[fan.header] ?? null,
-        hottest: temperatures.length ? Math.max(...temperatures) : null,
-        thresholds: (config?.sources ?? []).map((s) => ({ value: s.thresholdC, band: s.bandC })),
         sources,
         critical: config?.criticalC ?? 95,
         minPercent: config?.minPercent ?? 25,
@@ -121,6 +114,10 @@ const loops = computed<Loop[]>(() =>
   loopsBase.value.map((loop) => ({ ...loop, trend: trends.value[loop.channel] ?? 'steady' })),
 )
 
+/**
+ * Домен у всех шкал одного контура общий: датчики остаются сравнимыми между собой,
+ * а различаются у них порог, зона гистерезиса и текущее положение маркера.
+ */
 function position(value: number, critical: number): number {
   const span = Math.max(1, critical - DOMAIN_MIN)
   const clamped = Math.min(critical, Math.max(DOMAIN_MIN, value))
@@ -163,52 +160,62 @@ function pretty(name: string): string {
           <button class="gear" title="Настройки регулирования" @click="emit('configure', loop.channel)">⚙</button>
         </header>
 
-        <div class="gauge">
-          <div class="gauge-track"></div>
+        <div class="loop-sources">
+          <span class="loop-sources-head">регулируется по</span>
 
+          <!-- Шкала своя у каждого датчика: порог, зона гистерезиса и маркер значения. -->
           <div
-            v-for="(threshold, index) in loop.thresholds"
-            :key="'band' + index"
-            v-show="threshold.band > 0"
-            class="gauge-band"
-            :style="{
-              left: position(threshold.value, loop.critical) + '%',
-              width: position(threshold.value + threshold.band, loop.critical) - position(threshold.value, loop.critical) + '%',
-            }"
-          ></div>
-
-          <div
-            v-for="(threshold, index) in loop.thresholds"
-            :key="'tick' + index"
-            class="gauge-tick"
-            :style="{ left: position(threshold.value, loop.critical) + '%' }"
-          ></div>
-
-          <span
-            v-for="(threshold, index) in loop.thresholds"
-            :key="'ticklabel' + index"
-            class="gauge-tick-label"
-            :style="{ left: position(threshold.value, loop.critical) + '%' }"
-            >{{ threshold.value }}°</span
+            v-for="source in loop.sources"
+            :key="source.name"
+            class="loop-source"
+            :class="source.over ? 'src-over' : 'src-ok'"
           >
+            <div class="loop-source-line">
+              <span class="loop-source-name" :title="source.name">{{ pretty(source.name) }}</span>
+              <span class="loop-source-value mono">{{ source.value !== null ? source.value.toFixed(1) + '°' : '—' }}</span>
+              <span class="loop-source-threshold mono">/ {{ source.threshold }}°</span>
+              <span class="loop-source-state" :class="source.over ? 'state-over' : 'state-ok'">
+                {{ source.over ? 'выше' : 'ниже' }}
+              </span>
+            </div>
 
-          <div
-            v-if="loop.hottest !== null"
-            class="gauge-temp"
-            :class="{ 'gauge-temp-hot': loop.hottest >= loop.critical }"
-            :style="{ left: position(loop.hottest, loop.critical) + '%' }"
-          ></div>
+            <div class="gauge">
+              <div class="gauge-track"></div>
 
-          <span
-            v-if="loop.hottest !== null"
-            class="gauge-temp-label mono"
-            :style="{ left: position(loop.hottest, loop.critical) + '%' }"
-            >{{ loop.hottest.toFixed(1) }}°</span
-          >
+              <div
+                v-show="source.band > 0"
+                class="gauge-band"
+                :style="{
+                  left: position(source.threshold, loop.critical) + '%',
+                  width:
+                    position(source.threshold + source.band, loop.critical) -
+                    position(source.threshold, loop.critical) +
+                    '%',
+                }"
+              ></div>
 
-          <span class="gauge-bound gauge-bound-min">{{ DOMAIN_MIN }}°</span>
-          <span class="gauge-bound gauge-bound-max">{{ loop.critical }}°</span>
+              <div
+                class="gauge-tick"
+                :style="{ left: position(source.threshold, loop.critical) + '%' }"
+                :title="`порог ${source.threshold}°`"
+              ></div>
+
+              <div
+                v-if="source.value !== null"
+                class="gauge-temp"
+                :class="{ 'gauge-temp-hot': source.value >= loop.critical }"
+                :style="{ left: position(source.value, loop.critical) + '%' }"
+              ></div>
+            </div>
+          </div>
+
+          <!-- Домен у шкал контура общий, поэтому границы вынесены в одну подпись. -->
+          <div v-if="loop.sources.length" class="gauge-axis">
+            <span>{{ DOMAIN_MIN }}°</span>
+            <span>{{ loop.critical }}°</span>
+          </div>
         </div>
+
         <div class="duty">
           <div class="duty-track">
             <div class="duty-fill" :style="{ width: (loop.duty ?? 0) + '%' }"></div>
@@ -218,24 +225,6 @@ function pretty(name: string): string {
               :style="{ left: loop.target + '%' }"
               :title="`цель ${loop.target}%`"
             ></div>
-          </div>
-        </div>
-
-        <div class="loop-sources">
-          <span class="loop-sources-head">регулируется по</span>
-
-          <div
-            v-for="source in loop.sources"
-            :key="source.name"
-            class="loop-source"
-            :class="source.over ? 'src-over' : 'src-ok'"
-          >
-            <span class="loop-source-name" :title="source.name">{{ pretty(source.name) }}</span>
-            <span class="loop-source-value mono">{{ source.value !== null ? source.value.toFixed(1) + '°' : '—' }}</span>
-            <span class="loop-source-threshold mono">/ {{ source.threshold }}°</span>
-            <span class="loop-source-state" :class="source.over ? 'state-over' : 'state-ok'">
-              {{ source.over ? 'выше' : 'ниже' }}
-            </span>
           </div>
         </div>
 

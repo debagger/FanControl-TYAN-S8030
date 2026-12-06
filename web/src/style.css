@@ -421,15 +421,15 @@ body {
   color: #8ff0b5;
 }
 
-/* шкала температур: тонкая, подписи только по краям */
+/* шкала температур: своя на каждый датчик, подписи границ — одни на контур */
 .gauge {
   position: relative;
-  height: 34px;
+  height: 14px;
 }
 
 .gauge-track {
   position: absolute;
-  top: 14px;
+  top: 6px;
   left: 0;
   right: 0;
   height: 3px;
@@ -440,7 +440,7 @@ body {
 
 .gauge-band {
   position: absolute;
-  top: 12px;
+  top: 4px;
   height: 7px;
   border-radius: 3px;
   background: rgba(77, 163, 255, 0.18);
@@ -449,25 +449,15 @@ body {
 
 .gauge-tick {
   position: absolute;
-  top: 10px;
+  top: 2px;
   width: 1px;
   height: 11px;
-  background: rgba(255, 255, 255, 0.45);
-}
-
-.gauge-tick-label {
-  position: absolute;
-  top: 0;
-  transform: translateX(-50%);
-  font-size: 9px;
-  line-height: 1;
-  color: var(--muted);
-  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.5);
 }
 
 .gauge-temp {
   position: absolute;
-  top: 12px;
+  top: 4px;
   width: 7px;
   height: 7px;
   margin-left: -3.5px;
@@ -481,30 +471,14 @@ body {
   box-shadow: 0 0 0 2px rgba(239, 83, 80, 0.25);
 }
 
-.gauge-temp-label {
-  position: absolute;
-  top: 22px;
-  transform: translateX(-50%);
-  font-size: 9.5px;
-  line-height: 1;
-  color: var(--text);
-  white-space: nowrap;
-}
-
-.gauge-bound {
-  position: absolute;
-  top: 22px;
+/* домен шкал контура общий, поэтому границы подписаны один раз под списком */
+.gauge-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 1px;
   font-size: 8.5px;
   line-height: 1;
   color: rgba(255, 255, 255, 0.28);
-}
-
-.gauge-bound-min {
-  left: 0;
-}
-
-.gauge-bound-max {
-  right: 0;
 }
 
 /* полоса скважности */
@@ -538,15 +512,14 @@ body {
   background: rgba(255, 255, 255, 0.65);
 }
 
-/* регулируемые параметры: строка на датчик */
+/* регулируемые параметры: строка датчика и его личная шкала под ней */
 .loop-sources {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  display: grid;
+  gap: 4px;
 }
 
 .loop-sources-head {
-  font-size: 8.5px;
+  font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -555,11 +528,15 @@ body {
 
 .loop-source {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 2px;
+}
+
+.loop-source-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px 42px 34px;
   align-items: baseline;
-  gap: 5px;
-  height: 14px;
-  font-size: 10.5px;
+  gap: 7px;
+  font-size: 11px;
 }
 
 .loop-source-name {
@@ -570,15 +547,18 @@ body {
 }
 
 .loop-source-value {
+  text-align: right;
   color: var(--text);
 }
 
 .loop-source-threshold {
+  text-align: right;
   font-size: 10px;
   color: var(--muted);
 }
 
 .loop-source-state {
+  text-align: right;
   font-size: 9.5px;
 }
 
@@ -1119,65 +1099,6 @@ select.input {
 .gear:hover {
   background: rgba(255, 255, 255, 0.06);
   color: var(--text);
-}
-.loop-sources {
-  display: grid;
-  gap: 1px;
-  margin-top: 12px;
-}
-
-.loop-sources-head {
-  margin-bottom: 3px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.loop-source {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 56px 78px 44px;
-  align-items: center;
-  gap: 8px;
-  height: 21px;
-  font-size: 12px;
-  border-bottom: 1px solid rgba(27, 34, 43, 0.4);
-}
-
-.loop-source:last-child {
-  border-bottom: none;
-}
-
-.loop-source-name {
-  color: var(--text-dim);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.loop-source-value {
-  text-align: right;
-  color: var(--text);
-}
-
-.loop-source-threshold {
-  text-align: right;
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.loop-source-state {
-  text-align: right;
-  font-size: 11px;
-}
-
-.state-over {
-  color: var(--warn);
-}
-
-.state-ok {
-  color: var(--muted);
 }
 
 .probe {
