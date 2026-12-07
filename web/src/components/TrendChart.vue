@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  CategoryScale,
   Chart,
   Filler,
   LineController,
@@ -11,39 +10,46 @@ import {
   Tooltip,
 } from 'chart.js'
 
-Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryScale, Tooltip, Filler)
+Chart.register(LineController, LineElement, PointElement, LinearScale, Tooltip, Filler)
+
+export interface ChartPoint {
+  /** Ось X — мс эпохи: шкала линейная (реальное время), а не категорийная. */
+  x: number
+  /** null — пропущенный слот: линия здесь обрывается, а не тянется сквозь дыру. */
+  y: number | null
+}
 
 export interface ChartSeries {
   label: string
   color: string
-  data: number[]
+  points: ChartPoint[]
 }
 
-const props = withDefaults(defineProps<{ labels: string[]; series: ChartSeries[]; unit?: string }>(), {
+const props = withDefaults(defineProps<{ series: ChartSeries[]; unit?: string }>(), {
   unit: '°C',
 })
 
 const canvas = ref<HTMLCanvasElement | null>(null)
 let chart: Chart | null = null
 
-function datasets(): ChartSeries[] {
-  return props.series
+function formatTime(ms: number): string {
+  return new Date(ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
 function apply(): void {
   if (!chart) return
 
-  chart.data.labels = props.labels
-  chart.data.datasets = datasets().map((s) => ({
+  chart.data.datasets = props.series.map((s) => ({
     label: s.label,
-    data: s.data,
+    data: s.points,
     borderColor: s.color,
     backgroundColor: s.color,
     borderWidth: 1.75,
     pointRadius: 0,
     pointHoverRadius: 4,
     tension: 0.25,
-    spanGaps: true,
+    // Разрыв истории рисуется разрывом линии: сквозь дыры линия не тянется.
+    spanGaps: false,
   }))
   chart.update('none')
 }
@@ -53,7 +59,7 @@ onMounted(() => {
 
   chart = new Chart(canvas.value, {
     type: 'line',
-    data: { labels: [], datasets: [] },
+    data: { datasets: [] },
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -62,9 +68,16 @@ onMounted(() => {
       layout: { padding: { top: 4, right: 6, left: 0, bottom: 0 } },
       scales: {
         x: {
+          type: 'linear',
           grid: { display: false },
           border: { color: '#1e252e' },
-          ticks: { color: '#5f6b7a', font: { size: 10 }, maxTicksLimit: 8, maxRotation: 0 },
+          ticks: {
+            color: '#5f6b7a',
+            font: { size: 10 },
+            maxTicksLimit: 8,
+            maxRotation: 0,
+            callback: (value) => formatTime(Number(value)),
+          },
         },
         y: {
           grid: { color: 'rgba(255,255,255,0.045)' },
@@ -85,6 +98,7 @@ onMounted(() => {
           boxWidth: 8,
           boxHeight: 8,
           callbacks: {
+            title: (items) => (items.length ? formatTime(Number(items[0].parsed.x)) : ''),
             label: (item) => ` ${item.dataset.label}: ${item.formattedValue} ${props.unit}`,
           },
         },
@@ -95,7 +109,7 @@ onMounted(() => {
   apply()
 })
 
-watch(() => [props.labels, props.series], apply, { deep: true })
+watch(() => props.series, apply, { deep: true })
 onBeforeUnmount(() => chart?.destroy())
 </script>
 

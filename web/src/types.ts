@@ -85,3 +85,25 @@ export interface ProbeResult {
   rpmLow: number | null
   message: string
 }
+
+/** Метаданные сенсора из /api/history: подпись серий без опоры на текущий снимок. */
+export interface HistorySensor {
+  id: string
+  name: string
+  kind: SensorKind
+  unit: string
+}
+
+export interface HistorySeries {
+  id: string
+  /** Пары [timestampMs, value]; пропущенные слоты сетки отсутствуют. */
+  points: [number, number][]
+}
+
+export interface HistoryResponse {
+  from: string
+  to: string
+  intervalSeconds: number
+  sensors: HistorySensor[]
+  series: HistorySeries[]
+}

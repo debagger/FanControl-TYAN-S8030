@@ -39,6 +39,25 @@ try {
     Log ("  /api/sensors count=" + $sensors.Count)
     $page = Invoke-WebRequest 'http://127.0.0.1:5080/' -UseBasicParsing -TimeoutSec 10
     Log ("  /            status=" + $page.StatusCode + " length=" + $page.Content.Length)
+
+    # Endpoint smoke: every GET plus one POST with a deliberately invalid channel.
+    # Channel 99 is rejected with 400 before any IPMI access, so no hardware is
+    # touched. fans/all and probe are NOT included: they change fan duty.
+    $status = Invoke-RestMethod 'http://127.0.0.1:5080/api/status' -TimeoutSec 10
+    Log ("  /api/status  active=" + $status.active + "  periodSeconds=" + $status.periodSeconds)
+    $profile = Invoke-RestMethod 'http://127.0.0.1:5080/api/profile' -TimeoutSec 10
+    Log ("  /api/profile channels=" + $profile.channels.Count)
+    $settings = Invoke-RestMethod 'http://127.0.0.1:5080/api/settings' -TimeoutSec 10
+    Log ("  /api/settings fans=" + $settings.fans.Count)
+    $history = Invoke-RestMethod 'http://127.0.0.1:5080/api/history' -TimeoutSec 15
+    Log ("  /api/history sensors=" + $history.sensors.Count + "  series=" + $history.series.Count + "  intervalSeconds=" + $history.intervalSeconds)
+    try {
+        Invoke-RestMethod 'http://127.0.0.1:5080/api/fans/99?duty=50' -Method Post -TimeoutSec 10 | Out-Null
+        Log '  POST /api/fans/99: UNEXPECTED SUCCESS (regression!)'
+    }
+    catch {
+        Log ('  POST /api/fans/99 rejected as expected (400): ' + $_.Exception.Message)
+    }
 }
 catch { Log ("  FAILED: " + $_.Exception.Message) }
 

@@ -1,19 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from './api'
-import type { BmcInfo, FanConfigDto, FanStatus, SensorReading, SettingsDto, StatusDto } from './types'
+import type { BmcInfo, FanConfigDto, FanStatus, HistorySensor, SensorReading, SettingsDto, StatusDto } from './types'
 import { baseName, DEFAULT_PINS } from './lib/format'
-import DashboardView, { type HistoryPoint } from './components/DashboardView.vue'
+import DashboardView from './components/DashboardView.vue'
 import DetailsView from './components/DetailsView.vue'
 import FanSettingsDialog from './components/FanSettingsDialog.vue'
 
 const POLL_MS = 2000
 
-/** Окно графика — час. Точки реже опроса: 360 точек на час вместо 1800. */
+/** Окно графика — час; источник истории — служба, а не вкладка. */
 const HISTORY_WINDOW_MS = 60 * 60 * 1000
-const HISTORY_SAMPLE_MS = 10_000
-const HISTORY_STORAGE_KEY = 'fancontrol.history.v1'
-const HISTORY_SAVE_MS = 30_000
+/** Плановая догрузка хвоста: раз в сырое зерно истории (10 с). */
+const HISTORY_TAIL_MS = 10_000
 
 const info = ref<BmcInfo | null>(null)
 const sensors = ref<SensorReading[]>([])
@@ -26,7 +25,9 @@ const view = ref<'dashboard' | 'details'>('dashboard')
 const configuring = ref<number | null>(null)
 /** Канал, который проверяется сейчас: повторный запуск проверки блокируется. */
 const probingChannel = ref<number | null>(null)
-const history = ref<HistoryPoint[]>(loadHistory())
+const historySensors = ref<HistorySensor[]>([])
+const historySeries = ref<Map<string, [number, number][]>>(new Map())
+const historyInterval = ref(10)
 
 const pins = computed<string[]>(() => {
   const stored = settings.value?.ui?.dashboardPins
@@ -82,30 +83,42 @@ function flash(text: string): void {
   }, 2600)
 }
 
-function loadHistory(): HistoryPoint[] {
-  try {
-    const raw = localStorage.getItem(HISTORY_STORAGE_KEY)
-    if (!raw) return []
+let lastHistoryFetch = 0
+let wasErrored = false
 
-    const stored = JSON.parse(raw) as HistoryPoint[]
-    const cutoff = Date.now() - HISTORY_WINDOW_MS
-    return Array.isArray(stored) ? stored.filter((point) => point.t >= cutoff) : []
-  } catch {
-    return []
-  }
-}
+/**
+ * Имена пинов -> id сенсоров в метаданных истории. undefined, пока seed-запрос
+ * не вернул метаданные: фильтр по id возможен только после него (курца-и-яйцо).
+ */
+const historySensorIds = computed<string[] | undefined>(() => {
+  if (!historySensors.value.length) return undefined
+  const ids = pins.value
+    .map((name) => historySensors.value.find((s) => baseName(s.name) === name)?.id)
+    .filter((id): id is string => id !== undefined)
+  return ids.length ? ids : undefined
+})
 
-let lastSave = 0
+async function fetchHistory(): Promise<void> {
+  lastHistoryFetch = Date.now()
 
-function saveHistory(): void {
   const now = Date.now()
-  if (now - lastSave < HISTORY_SAVE_MS) return
-  lastSave = now
+  // interval согласуется с периодом цикла регулирования: иначе при periodSeconds > 10
+  // в сетке остаются пустые слоты, и spanGaps: false рвёт линию на каждом бакете.
+  const interval = Math.max(10, status.value?.periodSeconds ?? 10)
 
   try {
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history.value))
+    const response = await api.history({
+      from: new Date(now - HISTORY_WINDOW_MS).toISOString(),
+      to: new Date(now).toISOString(),
+      interval,
+      sensors: historySensorIds.value,
+    })
+
+    historySensors.value = response.sensors
+    historySeries.value = new Map(response.series.map((s) => [s.id, s.points]))
+    historyInterval.value = response.intervalSeconds
   } catch {
-    // Переполнение хранилища не должно ломать мониторинг.
+    // следующий такт повторит
   }
 }
 
@@ -129,28 +142,17 @@ async function refresh(): Promise<void> {
     const now = new Date()
     updatedAt.value = now
 
-    const temps: Record<string, number> = {}
-    for (const sensor of nextSensors) {
-      if (sensor.kind === 'Temperature') temps[baseName(sensor.name)] = sensor.value
+    // Восстановление после сбоя: подтянуть историю, чтобы дыра после рестарта
+    // службы не висела до переключения таба.
+    if (wasErrored) {
+      wasErrored = false
+      void fetchHistory()
     }
 
-    const point: HistoryPoint = {
-      t: now.getTime(),
-      label: now.toLocaleTimeString('ru-RU', { hour12: false }),
-      temps,
+    // Плановая догрузка хвоста: раз в 10 с, только пока вкладка видима.
+    if (document.visibilityState === 'visible' && Date.now() - lastHistoryFetch >= HISTORY_TAIL_MS) {
+      void fetchHistory()
     }
-
-    // Точка добавляется не чаще раза в HISTORY_SAMPLE_MS, а пока интервал не истёк,
-    // обновляется последняя — так линия всегда доходит до текущего момента.
-    const last = history.value[history.value.length - 1]
-    const next =
-      last && point.t - last.t < HISTORY_SAMPLE_MS
-        ? [...history.value.slice(0, -1), { ...point, t: last.t, label: last.label }]
-        : [...history.value, point]
-
-    const cutoff = point.t - HISTORY_WINDOW_MS
-    history.value = next.filter((entry) => entry.t >= cutoff)
-    saveHistory()
 
     // Раз в десять секунд подтягиваем настройки: проверка каналов при старте службы
     // меняет возможности, и метки в таблице должны обновиться без перезагрузки страницы.
@@ -162,6 +164,7 @@ async function refresh(): Promise<void> {
       }
     }
   } catch (e) {
+    wasErrored = true
     error.value = (e as Error).message
   }
 }
@@ -309,7 +312,18 @@ async function saveFanConfig(fan: FanConfigDto): Promise<void> {
 let timer: number | undefined
 let settingsTick = 0
 
+function onVisibilityChange(): void {
+  if (document.visibilityState === 'visible') void fetchHistory()
+}
+
 onMounted(async () => {
+  // Ключ старой клиентской истории: больше не используется, чистим за собой.
+  try {
+    localStorage.removeItem('fancontrol.history.v1')
+  } catch {
+    // приватный режим — не критично
+  }
+
   try {
     const [nextInfo, nextSettings] = await Promise.all([api.info(), api.settings()])
     info.value = nextInfo
@@ -319,11 +333,15 @@ onMounted(async () => {
   }
 
   await refresh()
+  await fetchHistory()
+
+  document.addEventListener('visibilitychange', onVisibilityChange)
   timer = window.setInterval(refresh, POLL_MS)
 })
 
 onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 </script>
 
@@ -367,7 +385,9 @@ onBeforeUnmount(() => {
       :manual="manualPercents"
       :capabilities="capabilities"
       :probing="probingChannel"
-      :history="history"
+      :history-sensors="historySensors"
+      :history-series="historySeries"
+      :history-interval="historyInterval"
       @apply="applyDuty"
       @toggle="toggleMode"
       @configure="openConfig"

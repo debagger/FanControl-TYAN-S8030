@@ -1,17 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { FanConfigDto, FanStatus, SensorReading } from '../types'
+import type { FanConfigDto, FanStatus, HistorySensor, SensorReading } from '../types'
 import { baseName, fmt, SERIES_COLORS } from '../lib/format'
-import TrendChart from './TrendChart.vue'
+import TrendChart, { type ChartPoint } from './TrendChart.vue'
 import FanPanel from './FanPanel.vue'
 import RegulationPanel from './RegulationPanel.vue'
 
-export interface HistoryPoint {
-  /** Момент точки, мс эпохи — по нему режется окно времени. */
-  t: number
-  label: string
-  temps: Record<string, number>
-}
+const HISTORY_WINDOW_MS = 60 * 60 * 1000
 
 const props = defineProps<{
   pins: string[]
@@ -22,7 +17,9 @@ const props = defineProps<{
   manual: Record<number, number>
   capabilities: Record<number, string>
   probing: number | null
-  history: HistoryPoint[]
+  historySensors: HistorySensor[]
+  historySeries: Map<string, [number, number][]>
+  historyInterval: number
 }>()
 
 const emit = defineEmits<{
@@ -71,19 +68,55 @@ function pretty(name: string): string {
   return name.replace(/_Value$/, '').replace(/_/g, ' ')
 }
 
+/** Имя пина (baseName) -> id сенсора в метаданных истории. */
+const historyIdByPin = computed(() => {
+  const map = new Map<string, string>()
+  for (const sensor of props.historySensors) map.set(baseName(sensor.name), sensor.id)
+  return map
+})
+
 /** На графике — только температурные датчики из числа избранных, максимум четыре. */
 const chartPins = computed(() =>
   props.pins.filter((name) => byName.value.get(name)?.kind === 'Temperature').slice(0, 4),
 )
 
-const chartLabels = computed(() => props.history.map((point) => point.label))
+/**
+ * Плотная сетка интервала с null в пропущенных слотах: именно на них
+ * spanGaps: false рисует разрыв — линия не тянется сквозь дыру.
+ */
+function gridPoints(points: [number, number][]): ChartPoint[] {
+  const stepMs = Math.max(1, props.historyInterval) * 1000
+  const now = Date.now()
+  const from = Math.ceil((now - HISTORY_WINDOW_MS) / stepMs) * stepMs
+  const to = Math.floor(now / stepMs) * stepMs
+
+  const byTs = new Map(points)
+  const result: ChartPoint[] = []
+  for (let ts = from; ts <= to; ts += stepMs) {
+    result.push({ x: ts, y: byTs.get(ts) ?? null })
+  }
+  return result
+}
 
 const chartSeries = computed(() =>
-  chartPins.value.map((name, index) => ({
-    label: name,
-    color: SERIES_COLORS[index % SERIES_COLORS.length],
-    data: props.history.map((point) => point.temps[name] ?? Number.NaN),
-  })),
+  chartPins.value.map((name, index) => {
+    const id = historyIdByPin.value.get(name)
+    const grid = gridPoints(id ? props.historySeries.get(id) ?? [] : [])
+
+    // Живая точка из текущего снимка продлевает линию до текущего момента:
+    // при закрытии бакета служба отдаст среднее — небольшой «подскок» корректен
+    // и неотличим от шума.
+    const live = byName.value.get(name)?.value
+    if (live !== undefined && Number.isFinite(live)) {
+      grid.push({ x: Date.now(), y: live })
+    }
+
+    return {
+      label: name,
+      color: SERIES_COLORS[index % SERIES_COLORS.length],
+      points: grid,
+    }
+  }),
 )
 
 /** Самые горячие датчики относительно своих порогов — то, что требует внимания первым. */
@@ -133,7 +166,7 @@ const hottest = computed(() =>
               <span v-if="!chartSeries.length" class="muted">нет температур в избранном</span>
             </div>
           </header>
-          <TrendChart :labels="chartLabels" :series="chartSeries" />
+          <TrendChart :series="chartSeries" />
         </article>
 
         <FanPanel

@@ -1,4 +1,12 @@
-import type { BmcInfo, FanWriteResult, ProbeResult, SensorReading, SettingsDto, StatusDto } from './types'
+import type {
+  BmcInfo,
+  FanWriteResult,
+  HistoryResponse,
+  ProbeResult,
+  SensorReading,
+  SettingsDto,
+  StatusDto,
+} from './types'
 
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url)
@@ -13,6 +21,20 @@ export const api = {
   sensors: () => getJson<SensorReading[]>('/api/sensors'),
   status: () => getJson<StatusDto>('/api/status'),
   settings: () => getJson<SettingsDto>('/api/settings'),
+
+  /**
+   * История показаний. Первый запрос (seed) — без фильтра sensors: нужны метаданные
+   * id↔name; все последующие — по id закреплённых сенсоров.
+   */
+  history(params: { from?: string; to?: string; interval?: number; sensors?: string[] }): Promise<HistoryResponse> {
+    const query = new URLSearchParams()
+    if (params.from) query.set('from', params.from)
+    if (params.to) query.set('to', params.to)
+    if (params.interval) query.set('interval', String(params.interval))
+    if (params.sensors && params.sensors.length) query.set('sensors', params.sensors.join(','))
+    const qs = query.toString()
+    return getJson<HistoryResponse>(`/api/history${qs ? `?${qs}` : ''}`)
+  },
 
   async saveSettings(settings: SettingsDto): Promise<SettingsDto> {
     const response = await fetch('/api/settings', {

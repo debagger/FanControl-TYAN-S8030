@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using FanControl.Core;
 using FanControl.Ipmi;
@@ -22,6 +23,18 @@ builder.WebHost.UseUrls("http://127.0.0.1:5080");
 builder.Services.AddSingleton<IpmiAccessor>();
 builder.Services.AddSingleton<CimSensorSource>();
 builder.Services.AddSingleton<SensorSampler>();
+
+// История показаний сенсоров. TimeProvider включён в базовый фреймворк с .NET 8,
+// пакеты не нужны. Фабрика стора — у конструктора есть необязательный каталог
+// (паттерн SettingsStore). Hosted-регистрация ЯВНО переиспользует singleton:
+// AddHostedService<SensorHistoryStore>() зарегистрировала бы отдельный descriptor
+// IHostedService -> T, и второй инстанс стора создался бы при любом порядке
+// регистраций — ring-данные разъехались бы между endpoint'ом и фоновым циклом.
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(sp => new SensorHistoryStore(
+    sp.GetRequiredService<ILogger<SensorHistoryStore>>(),
+    sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SensorHistoryStore>());
 
 // Через фабрику, а не AddSingleton<T>(): у конструктора есть необязательный каталог,
 // а встроенный контейнер не умеет подставлять значения по умолчанию.
@@ -77,6 +90,30 @@ app.MapGet("/api/sensors", (SensorSampler sampler) =>
     return readings.Count == 0
         ? Results.Problem(detail: "BMC не вернул ни одного датчика", title: "Нет данных", statusCode: 503)
         : Results.Ok(readings);
+});
+
+app.MapGet("/api/history", (string? from, string? to, int? interval, string? sensors, SensorHistoryStore history) =>
+{
+    // from/to биндятся как строки и парсятся вручную: типизированный DateTimeOffset?
+    // биндер дедуктит локальную зону, и момент «без смещения» уже не отличить.
+    var (query, error) = HistoryQueryResolver.Parse(from, to, interval, DateTimeOffset.Now);
+    if (query is null)
+        return Results.Problem(detail: error ?? "Некорректный запрос", title: "Некорректный запрос", statusCode: 400);
+
+    // Фильтр id применяется по реестру стора: неизвестные id игнорируются,
+    // ответ остаётся 200. Пустой параметр — все известные сенсоры.
+    IReadOnlyList<string>? ids = null;
+    if (!string.IsNullOrWhiteSpace(sensors))
+        ids = sensors.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    var result = history.Query(query.From, query.To, query.IntervalSeconds, ids);
+
+    return Results.Ok(new HistoryResponseDto(
+        query.From.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture),
+        query.To.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture),
+        query.IntervalSeconds,
+        [.. result.Sensors.Select(s => new HistorySensorDto(s.Id, s.Name, s.Kind.ToString(), s.Unit))],
+        [.. result.Series.Select(s => new HistorySeriesDto(s.Id, s.Points))]));
 });
 
 app.MapGet("/api/profile", (BoardProfile profile) => new BoardProfileDto(
@@ -235,3 +272,14 @@ internal sealed record StatusDto(
     DateTimeOffset? LastTick,
     int PeriodSeconds,
     IReadOnlyList<FanStatusDto> Fans);
+
+internal sealed record HistoryResponseDto(
+    string From,
+    string To,
+    int IntervalSeconds,
+    IReadOnlyList<HistorySensorDto> Sensors,
+    IReadOnlyList<HistorySeriesDto> Series);
+
+internal sealed record HistorySensorDto(string Id, string Name, string Kind, string Unit);
+
+internal sealed record HistorySeriesDto(string Id, IReadOnlyList<double[]> Points);

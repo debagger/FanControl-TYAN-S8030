@@ -12,7 +12,7 @@ namespace FanControl.Service;
 /// регулирования, а API отдаёт последний снимок.
 /// </para>
 /// </summary>
-public sealed class SensorSampler(CimSensorSource source, ILogger<SensorSampler> logger)
+public sealed class SensorSampler(CimSensorSource source, SensorHistoryStore history, ILogger<SensorSampler> logger)
 {
     private readonly Lock _gate = new();
     private IReadOnlyList<SensorReading> _last = [];
@@ -40,6 +40,12 @@ public sealed class SensorSampler(CimSensorSource source, ILogger<SensorSampler>
             }
 
             _sampledAt = DateTimeOffset.UtcNow;
+
+            // История: вне failsafe-области Above — сбой приёма не должен обнулять
+            // снимок и уводить вентиляторы в аварию. Record() не бросает; вызов под
+            // _gate допустим, потому что внутри стора только in-memory-операции.
+            history.Record(_sampledAt, _last);
+
             return _last;
         }
     }
