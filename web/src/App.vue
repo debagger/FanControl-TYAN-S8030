@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from './api'
 import type { BmcInfo, FanConfigDto, FanStatus, HistorySensor, SensorReading, SettingsDto, StatusDto } from './types'
 import { baseName, DEFAULT_PINS } from './lib/format'
@@ -9,10 +9,21 @@ import FanSettingsDialog from './components/FanSettingsDialog.vue'
 
 const POLL_MS = 2000
 
-/** Окно графика — час; источник истории — служба, а не вкладка. */
-const HISTORY_WINDOW_MS = 60 * 60 * 1000
-/** Плановая догрузка хвоста: раз в сырое зерно истории (10 с). */
-const HISTORY_TAIL_MS = 10_000
+/** Окно загрузки истории — 24 ч (глубина хранения на службе). */
+const HISTORY_LOAD_WINDOW_MS = 24 * 60 * 60 * 1000
+/** Плановая догрузка хвоста: только пока вкладка видима. */
+const HISTORY_TAIL_MS = 30_000
+/** Первичный запрос: метаданные id↔name, окно ~1 минута; точки отбрасываются. */
+const HISTORY_SEED_WINDOW_MS = 60_000
+
+/**
+ * Зерно основной загрузки согласуется с периодом цикла регулирования:
+ * max(10, periodSeconds). При periodSeconds = 10 с и меньше это сырое разрешение
+ * (10 с); при более медленном цикле — агрегаты сервера, и сетка не остаётся дырявой.
+ */
+function historyLoadIntervalSeconds(): number {
+  return Math.max(10, status.value?.periodSeconds ?? 10)
+}
 
 const info = ref<BmcInfo | null>(null)
 const sensors = ref<SensorReading[]>([])
@@ -28,6 +39,8 @@ const probingChannel = ref<number | null>(null)
 const historySensors = ref<HistorySensor[]>([])
 const historySeries = ref<Map<string, [number, number][]>>(new Map())
 const historyInterval = ref(10)
+/** Начало окна истории из ответа сервера, мс эпохи (для выравнивания сетки). */
+const historyFromMs = ref(0)
 
 const pins = computed<string[]>(() => {
   const stored = settings.value?.ui?.dashboardPins
@@ -85,42 +98,99 @@ function flash(text: string): void {
 
 let lastHistoryFetch = 0
 let wasErrored = false
+/** Первичный запрос (метаданные) уже выполнен: основной загрузке есть чем фильтровать. */
+let seeded = false
 
 /**
- * Имена пинов -> id сенсоров в метаданных истории. undefined, пока seed-запрос
- * не вернул метаданные: фильтр по id возможен только после него (курца-и-яйцо).
+ * Имена пинов -> id температурных сенсоров в метаданных истории. undefined, пока
+ * первичный запрос не вернул метаданные: фильтр по id возможен только после него
+ * (курца-и-яйцо). На графике только температуры — обороты/напряжения не грузим.
+ * Если температурных пинов нет, возвращаем id всех закреплённых (ограниченный
+ * набор вместо всех 51 сенсора): график в этом случае пуст в любом случае.
  */
 const historySensorIds = computed<string[] | undefined>(() => {
   if (!historySensors.value.length) return undefined
-  const ids = pins.value
-    .map((name) => historySensors.value.find((s) => baseName(s.name) === name)?.id)
-    .filter((id): id is string => id !== undefined)
-  return ids.length ? ids : undefined
+
+  const idOf = (name: string, temperatureOnly: boolean): string | undefined => {
+    const sensor = historySensors.value.find((s) => baseName(s.name) === name)
+    if (!sensor) return undefined
+    return temperatureOnly && sensor.kind !== 'Temperature' ? undefined : sensor.id
+  }
+
+  const temperatureIds = pins.value.map((name) => idOf(name, true)).filter((id): id is string => id !== undefined)
+  if (temperatureIds.length) return temperatureIds
+
+  const allIds = pins.value.map((name) => idOf(name, false)).filter((id): id is string => id !== undefined)
+  return allIds.length ? allIds : undefined
 })
 
+/**
+ * Первичный запрос: окно ~1 минута, без фильтра sensors — нужны только метаданные
+ * «идентификатор ↔ имя» из реестра стора; сами точки отбрасываются.
+ */
+async function fetchHistorySeed(): Promise<boolean> {
+  const now = Date.now()
+  try {
+    const response = await api.history({
+      from: new Date(now - HISTORY_SEED_WINDOW_MS).toISOString(),
+      to: new Date(now).toISOString(),
+    })
+    historySensors.value = response.sensors
+    seeded = true
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Основная загрузка и хвост: окно 24 ч, зерно max(10, periodSeconds), фильтр по id температурных закреплённых сенсоров. */
 async function fetchHistory(): Promise<void> {
   lastHistoryFetch = Date.now()
 
   const now = Date.now()
-  // interval согласуется с периодом цикла регулирования: иначе при periodSeconds > 10
-  // в сетке остаются пустые слоты, и spanGaps: false рвёт линию на каждом бакете.
-  const interval = Math.max(10, status.value?.periodSeconds ?? 10)
-
   try {
     const response = await api.history({
-      from: new Date(now - HISTORY_WINDOW_MS).toISOString(),
+      from: new Date(now - HISTORY_LOAD_WINDOW_MS).toISOString(),
       to: new Date(now).toISOString(),
-      interval,
+      interval: historyLoadIntervalSeconds(),
       sensors: historySensorIds.value,
     })
 
     historySensors.value = response.sensors
     historySeries.value = new Map(response.series.map((s) => [s.id, s.points]))
     historyInterval.value = response.intervalSeconds
+    historyFromMs.value = new Date(response.from).getTime()
   } catch {
     // следующий такт повторит
   }
 }
+
+/** Первичный запрос (метаданные) → основная загрузка; метаданные повторяем, пока не получим. */
+let historyInFlight = false
+
+async function refreshHistory(): Promise<void> {
+  // Хвостовая ветка refresh() и onMounted могут запустить загрузку одновременно —
+  // второй вызов во время первого пропускаем, иначе на старте дублируются запросы.
+  if (historyInFlight) return
+  historyInFlight = true
+  try {
+    if (!seeded) {
+      const ok = await fetchHistorySeed()
+      if (!ok) return
+    }
+    await fetchHistory()
+  } finally {
+    historyInFlight = false
+  }
+}
+
+// Смена закреплённых сенсоров меняет набор фильтра sensors — перезагружаем окно.
+watch(
+  () => pins.value.join(','),
+  () => {
+    if (seeded) void fetchHistory()
+  },
+)
 
 async function refresh(): Promise<void> {
   // Настройки грузятся один раз при старте; если служба в этот момент была
@@ -146,12 +216,12 @@ async function refresh(): Promise<void> {
     // службы не висела до переключения таба.
     if (wasErrored) {
       wasErrored = false
-      void fetchHistory()
+      void refreshHistory()
     }
 
-    // Плановая догрузка хвоста: раз в 10 с, только пока вкладка видима.
+    // Плановая догрузка хвоста: раз в 30 с, только пока вкладка видима.
     if (document.visibilityState === 'visible' && Date.now() - lastHistoryFetch >= HISTORY_TAIL_MS) {
-      void fetchHistory()
+      void refreshHistory()
     }
 
     // Раз в десять секунд подтягиваем настройки: проверка каналов при старте службы
@@ -313,7 +383,7 @@ let timer: number | undefined
 let settingsTick = 0
 
 function onVisibilityChange(): void {
-  if (document.visibilityState === 'visible') void fetchHistory()
+  if (document.visibilityState === 'visible') void refreshHistory()
 }
 
 onMounted(async () => {
@@ -333,7 +403,7 @@ onMounted(async () => {
   }
 
   await refresh()
-  await fetchHistory()
+  await refreshHistory()
 
   document.addEventListener('visibilitychange', onVisibilityChange)
   timer = window.setInterval(refresh, POLL_MS)
@@ -388,6 +458,7 @@ onBeforeUnmount(() => {
       :history-sensors="historySensors"
       :history-series="historySeries"
       :history-interval="historyInterval"
+      :history-from-ms="historyFromMs"
       @apply="applyDuty"
       @toggle="toggleMode"
       @configure="openConfig"

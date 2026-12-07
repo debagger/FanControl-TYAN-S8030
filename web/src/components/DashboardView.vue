@@ -6,8 +6,6 @@ import TrendChart, { type ChartPoint } from './TrendChart.vue'
 import FanPanel from './FanPanel.vue'
 import RegulationPanel from './RegulationPanel.vue'
 
-const HISTORY_WINDOW_MS = 60 * 60 * 1000
-
 const props = defineProps<{
   pins: string[]
   sensors: SensorReading[]
@@ -20,6 +18,8 @@ const props = defineProps<{
   historySensors: HistorySensor[]
   historySeries: Map<string, [number, number][]>
   historyInterval: number
+  /** Начало окна истории из ответа сервера, мс эпохи (0 — ещё не загружено). */
+  historyFromMs: number
 }>()
 
 const emit = defineEmits<{
@@ -81,18 +81,24 @@ const chartPins = computed(() =>
 )
 
 /**
- * Плотная сетка интервала с null в пропущенных слотах: именно на них
- * spanGaps: false рисует разрыв — линия не тянется сквозь дыру.
+ * Плотная сетка зерна: слоты — только кратные зерну моменты (границы ответа
+ * используются лишь как граница окна, выровненная по зерну), пропущенные
+ * слоты — null: на них spanGaps: false рисует разрыв.
+ * Сетка обрывается на последнем закрытом бакете: API отдаёт только закрытые,
+ * поэтому слот открытого бакета всегда null, и живая точка за ним осталась бы
+ * изолированной и не отрисовалась.
  */
 function gridPoints(points: [number, number][]): ChartPoint[] {
+  if (points.length === 0) return []
+
   const stepMs = Math.max(1, props.historyInterval) * 1000
-  const now = Date.now()
-  const from = Math.ceil((now - HISTORY_WINDOW_MS) / stepMs) * stepMs
-  const to = Math.floor(now / stepMs) * stepMs
+  const fromMs = props.historyFromMs > 0 ? props.historyFromMs : points[0][0]
+  const first = Math.ceil(fromMs / stepMs) * stepMs
+  const last = Math.floor(points[points.length - 1][0] / stepMs) * stepMs
 
   const byTs = new Map(points)
   const result: ChartPoint[] = []
-  for (let ts = from; ts <= to; ts += stepMs) {
+  for (let ts = first; ts <= last; ts += stepMs) {
     result.push({ x: ts, y: byTs.get(ts) ?? null })
   }
   return result
@@ -158,7 +164,7 @@ const hottest = computed(() =>
       <section class="column">
         <article class="panel panel-chart">
           <header class="panel-head">
-            <h2>Динамика температур · 60 мин</h2>
+            <h2>Динамика температур · 24 ч</h2>
             <div class="legend">
               <span v-for="series in chartSeries" :key="series.label">
                 <i :style="{ background: series.color }"></i>{{ pretty(series.label) }}

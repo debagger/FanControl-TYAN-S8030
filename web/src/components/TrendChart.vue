@@ -9,8 +9,9 @@ import {
   PointElement,
   Tooltip,
 } from 'chart.js'
+import zoomPlugin from 'chartjs-plugin-zoom'
 
-Chart.register(LineController, LineElement, PointElement, LinearScale, Tooltip, Filler)
+Chart.register(LineController, LineElement, PointElement, LinearScale, Tooltip, Filler, zoomPlugin)
 
 export interface ChartPoint {
   /** Ось X — мс эпохи: шкала линейная (реальное время), а не категорийная. */
@@ -29,11 +30,35 @@ const props = withDefaults(defineProps<{ series: ChartSeries[]; unit?: string }>
   unit: '°C',
 })
 
+/** Ширина слежащего окна; по умолчанию — час. */
+const DEFAULT_WINDOW_MS = 60 * 60 * 1000
+
 const canvas = ref<HTMLCanvasElement | null>(null)
+/** Следим за текущим моментом: окно скользит вправо вместе с новыми данными. */
+const follow = ref(true)
+let windowWidthMs = DEFAULT_WINDOW_MS
+
 let chart: Chart | null = null
 
 function formatTime(ms: number): string {
   return new Date(ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
+/**
+ * Диапазон загруженных данных — числовые пределы зума и панорамирования.
+ * 'original' не годится: он закрепляет окно слежения, и отодвинуться дальше
+ * часа становится невозможно (загруженные сутки недоступны пользователю).
+ */
+function dataBounds(): { min: number; max: number } | null {
+  let min = Infinity
+  let max = -Infinity
+  for (const s of props.series) {
+    for (const p of s.points) {
+      if (p.x < min) min = p.x
+      if (p.x > max) max = p.x
+    }
+  }
+  return min <= max ? { min, max } : null
 }
 
 function apply(): void {
@@ -51,7 +76,56 @@ function apply(): void {
     // Разрыв истории рисуется разрывом линии: сквозь дыры линия не тянется.
     spanGaps: false,
   }))
+
+  const bounds = dataBounds()
+  if (bounds) {
+    chart.options.plugins!.zoom!.limits = { x: { min: bounds.min, max: bounds.max } }
+  }
+
+  if (follow.value) {
+    // Скользящее окно — через программный API плагина (zoomScale), а не прямой
+    // записью scale.options.min/max: после первого жеста плагин закрепляет
+    // границы в своём состоянии и на следующем обновлении перетёр бы ручные.
+    // zoomScale сам обновляет график — второй вызов не нужен.
+    chart.zoomScale('x', { min: Date.now() - windowWidthMs, max: Date.now() }, 'none')
+    return
+  }
+
   chart.update('none')
+}
+
+/** Жест пользователя (колесо или перетаскивание): перестать следить за «сейчас». */
+function stopFollowing(): void {
+  follow.value = false
+}
+
+/** Кнопка «К текущему моменту»: вернуть слежение с последней шириной окна. */
+function goNow(): void {
+  if (!chart) return
+  const x = chart.scales.x
+  if (x) windowWidthMs = Math.max(60_000, x.max - x.min)
+  follow.value = true
+  chart.zoomScale('x', { min: Date.now() - windowWidthMs, max: Date.now() }, 'none')
+}
+
+// Детект жеста независимо от внутреннейностей плагина: колесо и перетаскивание
+// (с порогом — одиночный клик жестом не считается).
+let pointerDownAt: { x: number; y: number } | null = null
+
+function onPointerDown(event: PointerEvent): void {
+  pointerDownAt = { x: event.clientX, y: event.clientY }
+  window.addEventListener('pointermove', onPointerMove)
+}
+
+function onPointerMove(event: PointerEvent): void {
+  if (!pointerDownAt) return
+  const moved = Math.abs(event.clientX - pointerDownAt.x) + Math.abs(event.clientY - pointerDownAt.y)
+  if (moved > 4) stopFollowing()
+}
+
+function onPointerUp(): void {
+  pointerDownAt = null
+  window.removeEventListener('pointermove', onPointerMove)
 }
 
 onMounted(() => {
@@ -87,6 +161,17 @@ onMounted(() => {
       },
       plugins: {
         legend: { display: false },
+        zoom: {
+          // Пределы выставляются из диапазона данных при каждом изменении series.
+          limits: { x: {} },
+          pan: { enabled: true, mode: 'x' },
+          zoom: {
+            mode: 'x',
+            wheel: { enabled: true, speed: 0.05 },
+            pinch: { enabled: true },
+            drag: { enabled: true, modifierKey: 'shift' },
+          },
+        },
         tooltip: {
           backgroundColor: '#0d1116',
           borderColor: '#242c36',
@@ -106,15 +191,32 @@ onMounted(() => {
     },
   })
 
+  const el = canvas.value
+  el.addEventListener('wheel', stopFollowing, { passive: true })
+  el.addEventListener('pointerdown', onPointerDown)
+  window.addEventListener('pointerup', onPointerUp)
+
   apply()
 })
 
-watch(() => props.series, apply, { deep: true })
-onBeforeUnmount(() => chart?.destroy())
+// chartSeries — вычисляемое свойство, возвращающее новый массив: наблюдатель
+// срабатывает по смене ссылки, глубокий обход тысяч точек не нужен.
+watch(() => props.series, apply)
+
+onBeforeUnmount(() => {
+  chart?.destroy()
+  if (canvas.value) {
+    canvas.value.removeEventListener('wheel', stopFollowing)
+    canvas.value.removeEventListener('pointerdown', onPointerDown)
+  }
+  window.removeEventListener('pointerup', onPointerUp)
+  window.removeEventListener('pointermove', onPointerMove)
+})
 </script>
 
 <template>
   <div class="chart-host">
     <canvas ref="canvas"></canvas>
+    <button v-if="!follow" class="chart-now" type="button" @click="goNow">К текущему моменту</button>
   </div>
 </template>
