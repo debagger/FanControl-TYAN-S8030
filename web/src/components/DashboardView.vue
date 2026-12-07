@@ -75,9 +75,11 @@ const historyIdByPin = computed(() => {
   return map
 })
 
-/** На графике — только температурные датчики из числа избранных, максимум четыре. */
+/** На графике — все температурные датчики из числа избранных: тихого отсечения нет,
+ *  набор на графике полностью управляется звёздочками в «Подробно». При числе серий
+ *  больше длины палитры цвета чередуются; легенда различает серии по имени. */
 const chartPins = computed(() =>
-  props.pins.filter((name) => byName.value.get(name)?.kind === 'Temperature').slice(0, 4),
+  props.pins.filter((name) => byName.value.get(name)?.kind === 'Temperature'),
 )
 
 /**
