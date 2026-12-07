@@ -3,6 +3,8 @@ import type {
   FanWriteResult,
   HistoryResponse,
   ProbeResult,
+  SelEntries,
+  SelInfo,
   SensorReading,
   SettingsDto,
   StatusDto,
@@ -34,6 +36,16 @@ export const api = {
     if (params.sensors && params.sensors.length) query.set('sensors', params.sensors.join(','))
     const qs = query.toString()
     return getJson<HistoryResponse>(`/api/history${qs ? `?${qs}` : ''}`)
+  },
+
+  selInfo: () => getJson<SelInfo>('/api/sel/info'),
+
+  /** Записи журнала SEL из памяти службы; limit — максимум записей в ответе. */
+  selEntries: (limit?: number): Promise<SelEntries> => {
+    const query = new URLSearchParams()
+    if (limit) query.set('limit', String(limit))
+    const qs = query.toString()
+    return getJson<SelEntries>(`/api/sel/entries${qs ? `?${qs}` : ''}`)
   },
 
   async saveSettings(settings: SettingsDto): Promise<SettingsDto> {

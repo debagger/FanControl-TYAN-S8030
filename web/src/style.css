@@ -347,6 +347,117 @@ body {
   border-color: #3a4552;
 }
 
+/* Вкладка «События»: журнал SEL. */
+.view-sel {
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+  display: grid;
+}
+
+.sel-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.sel-summary b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.sel-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.sel-note {
+  color: var(--warn);
+}
+
+.sel-error {
+  color: var(--danger);
+}
+
+.sel-spacer {
+  flex: 1 1 auto;
+}
+
+.sel-rows {
+  flex: auto;
+  min-height: 0;
+  padding: 4px 12px 6px;
+  display: grid;
+  align-content: start;
+  overflow: auto;
+}
+
+.sel-row {
+  border-bottom: 1px solid #1b222b80;
+  grid-template-columns: 56px 150px 70px 165px 165px minmax(0, 1fr) 110px;
+  gap: 10px;
+  height: 26px;
+  display: grid;
+  align-items: center;
+  font-size: 12px;
+}
+
+.sel-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.sel-time {
+  color: var(--text-dim);
+}
+
+.sel-star {
+  color: var(--warn);
+  margin-left: 2px;
+}
+
+.sel-sensor {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sel-source {
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.sel-type-cell {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sel-desc {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sel-data {
+  color: var(--muted);
+  text-align: right;
+}
+
 .legend {
   display: flex;
   gap: 14px;

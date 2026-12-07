@@ -18,6 +18,7 @@ internal static class Program
             {
                 "devid" => DeviceId(),
                 "sensors" => Sensors(args),
+                "sel" => Sel(args),
                 "set" => Set(args),
                 "all" => SetAll(args),
                 "help" or "-h" or "--help" => Help(),
@@ -135,6 +136,101 @@ internal static class Program
         return 0;
     }
 
+    private static int Sel(string[] args)
+    {
+        var sub = args.Length > 1 ? args[1].ToLowerInvariant() : "info";
+
+        using var transport = new WmiIpmiTransport();
+        var reader = new IpmiSelReader(transport);
+
+        switch (sub)
+        {
+            case "info":
+            {
+                var infoResponse = reader.GetSelInfo();
+                var info = SelInfo.Parse(infoResponse);
+                if (info is null)
+                {
+                    Console.Error.WriteLine($"Get SEL Info не выполнен: {infoResponse.Describe()} (0x{infoResponse.CompletionCode:X2})");
+                    return 1;
+                }
+
+                Console.WriteLine($"Версия SEL        : 0x{info.Version:X2}");
+                Console.WriteLine($"Записей           : {info.EntryCount}");
+                Console.WriteLine($"Свободно, байт    : {info.FreeSpaceBytes}");
+                Console.WriteLine($"Последняя запись  : {SelEventDecoder.FormatTimestamp(info.LastAddTimeSeconds)} (время BMC)");
+                Console.WriteLine($"Последняя очистка : {SelEventDecoder.FormatTimestamp(info.LastDeleteTimeSeconds)} (время BMC)");
+
+                var timeResponse = reader.GetSelTime();
+                if (timeResponse.IsSuccess && timeResponse.Data.Length >= 4)
+                {
+                    var d = timeResponse.Data;
+                    var bmcTime = (uint)d[0] | ((uint)d[1] << 8) | ((uint)d[2] << 16) | ((uint)d[3] << 24);
+                    Console.WriteLine($"Часы BMC          : {SelEventDecoder.FormatTimestamp(bmcTime)} (локальное настенное время как эпоха UTC)");
+                }
+
+                return 0;
+            }
+
+            case "list":
+            {
+                var count = args.Length > 2 && int.TryParse(args[2], out var n) ? Math.Clamp(n, 1, 2000) : 20;
+                var result = reader.ReadRecords(IpmiSelReader.FirstRecordId, count);
+
+                if (!result.IsSuccess && result.Records.Count == 0)
+                {
+                    Console.Error.WriteLine($"Чтение SEL не выполнено: {DescribeSelCode(result.CompletionCode)} (0x{result.CompletionCode:X2})");
+                    return 1;
+                }
+
+                Console.WriteLine($"{"№",5}  {"ВРЕМЯ BMC",20}  {"СЕНСОР",-22}  {"СОБЫТИЕ",-34}  ДАННЫЕ");
+                Console.WriteLine(new string('-', 100));
+
+                // Имена сенсоров и пороги — из живого снимка CIM-датчиков; один обход,
+                // без циклов и таймеров. При недоступности CIM — подписи по типу и номеру.
+                IReadOnlyDictionary<int, SensorReading> readings = new Dictionary<int, SensorReading>();
+                try
+                {
+                    readings = new CimSensorSource().Read()
+                        .Where(r => r.SensorNumber is not null)
+                        .GroupBy(r => r.SensorNumber!.Value)
+                        .ToDictionary(g => g.Key, g => g.First());
+                }
+                catch (IpmiUnavailableException)
+                {
+                }
+
+                foreach (var record in result.Records)
+                {
+                    readings.TryGetValue(record.SensorNumber, out var reading);
+                    var clockMark = SelEventDecoder.IsClockNotSet(record.TimestampSeconds) ? "*" : " ";
+                    var time = SelEventDecoder.FormatTimestamp(record.TimestampSeconds) + clockMark;
+                    Console.WriteLine($"{record.RecordId,5}  {time,20}  {SelEventDecoder.SensorName(record, reading),-22}  {SelEventDecoder.EventDescription(record, reading),-34}  {record.RawEventData}");
+                }
+
+                Console.WriteLine(result.AtEnd
+                    ? $"Показаны все записи ({result.Records.Count}). Записи со «*» — эпоха неустановленных часов BMC."
+                    : $"Показано {result.Records.Count} из {count}; продолжение — с записи {result.NextRecordId}. Записи со «*» — эпоха неустановленных часов BMC.");
+                return 0;
+            }
+
+            default:
+                Console.Error.WriteLine("Использование: FanControl.Cli sel [info|list N]");
+                return 1;
+        }
+    }
+
+    private static string DescribeSelCode(byte code) => code switch
+    {
+        0x00 => "успех",
+        0xC1 => "команда не поддерживается",
+        0xC5 => "неверная бронь",
+        0xC7 => "неверная длина запроса",
+        0xC9 => "параметр вне диапазона",
+        0xCB => "запись не найдена",
+        _ => "отказ BMC",
+    };
+
     private static string Describe(FanWriteResult result) => result.CompletionCode switch
     {
         0x00 => "принято",
@@ -152,6 +248,7 @@ internal static class Program
 
               devid              сведения о BMC (прошивка, версия IPMI, число записей SDR)
               sensors [temp|fan] показания датчиков (по умолчанию все)
+              sel [info|list N]  журнал событий BMC (SEL): сводка или список записей
               set <ch> <pct>     задать скважность на канале 0..5
               all <pct>          задать скважность на всех каналах профиля
 

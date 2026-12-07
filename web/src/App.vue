@@ -6,6 +6,7 @@ import { baseName, DEFAULT_PINS } from './lib/format'
 import DashboardView from './components/DashboardView.vue'
 import DetailsView from './components/DetailsView.vue'
 import FanSettingsDialog from './components/FanSettingsDialog.vue'
+import SelView from './components/SelView.vue'
 
 const POLL_MS = 2000
 
@@ -32,7 +33,7 @@ const settings = ref<SettingsDto | null>(null)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const updatedAt = ref<Date | null>(null)
-const view = ref<'dashboard' | 'details'>('dashboard')
+const view = ref<'dashboard' | 'details' | 'sel'>('dashboard')
 const configuring = ref<number | null>(null)
 /** Канал, который проверяется сейчас: повторный запуск проверки блокируется. */
 const probingChannel = ref<number | null>(null)
@@ -437,6 +438,9 @@ onBeforeUnmount(() => {
         <button class="tab" :class="{ 'tab-active': view === 'details' }" @click="view = 'details'">
           Подробно
         </button>
+        <button class="tab" :class="{ 'tab-active': view === 'sel' }" @click="view = 'sel'">
+          События
+        </button>
       </nav>
 
       <div class="topbar-meta">
@@ -465,7 +469,9 @@ onBeforeUnmount(() => {
       @probe="probeChannel"
     />
 
-    <DetailsView v-else :sensors="sensors" :pins="pins" @toggle="togglePin" />
+    <DetailsView v-else-if="view === 'details'" :sensors="sensors" :pins="pins" @toggle="togglePin" />
+
+    <SelView v-else />
 
     <FanSettingsDialog
       v-if="configuringFan"

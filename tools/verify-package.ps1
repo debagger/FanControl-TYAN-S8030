@@ -51,6 +51,10 @@ try {
     Log ("  /api/settings fans=" + $settings.fans.Count)
     $history = Invoke-RestMethod 'http://127.0.0.1:5080/api/history' -TimeoutSec 15
     Log ("  /api/history sensors=" + $history.sensors.Count + "  series=" + $history.series.Count + "  intervalSeconds=" + $history.intervalSeconds)
+    $selInfo = Invoke-RestMethod 'http://127.0.0.1:5080/api/sel/info' -TimeoutSec 15
+    Log ("  /api/sel/info  entries=" + $selInfo.entryCount + "  cache=" + $selInfo.cacheState + " cached=" + $selInfo.cachedCount)
+    $selEntries = Invoke-RestMethod 'http://127.0.0.1:5080/api/sel/entries?limit=5' -TimeoutSec 20
+    Log ("  /api/sel/entries got=" + $selEntries.entries.Count + "  loading=" + $selEntries.loading + "  cached=" + $selEntries.cachedCount)
     try {
         Invoke-RestMethod 'http://127.0.0.1:5080/api/fans/99?duty=50' -Method Post -TimeoutSec 10 | Out-Null
         Log '  POST /api/fans/99: UNEXPECTED SUCCESS (regression!)'

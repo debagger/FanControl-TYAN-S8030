@@ -107,3 +107,41 @@ export interface HistoryResponse {
   sensors: HistorySensor[]
   series: HistorySeries[]
 }
+
+/** Сводка журнала событий BMC (SEL) из памяти службы. */
+export interface SelInfo {
+  version: string
+  entryCount: number
+  freeSpaceBytes: number
+  lastAddTime: string
+  lastDeleteTime: string
+  bmcTime: string | null
+  bmcTimeOffsetSeconds: number | null
+  /** Состояние кэша журнала в службе: пусто / наполняется / готово / перечитывание. */
+  cacheState: 'empty' | 'loading' | 'ready' | 'rescanning'
+  cachedCount: number
+  pollIntervalSeconds: number
+}
+
+/** Запись журнала SEL. Время — локальное настенное чтение часов BMC. */
+export interface SelEntry {
+  recordId: number
+  time: string
+  /** Источник записи: «BMC» (генератор 0x20) либо шестнадцатеричный идентификатор. */
+  source: string
+  /** Метка раньше эпохи установки часов BMC — время записи недостоверно. */
+  clockNotSet: boolean
+  sensor: string
+  sensorType: string
+  description: string
+  rawData: string
+}
+
+export interface SelEntries {
+  entries: SelEntry[]
+  nextRecordId: number
+  hasMore: boolean
+  /** Журнал ещё наполняется в памяти службы — часть записей может отсутствовать. */
+  loading: boolean
+  cachedCount: number
+}

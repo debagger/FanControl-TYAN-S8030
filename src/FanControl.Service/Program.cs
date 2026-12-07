@@ -36,6 +36,16 @@ builder.Services.AddSingleton(sp => new SensorHistoryStore(
     sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SensorHistoryStore>());
 
+// Журнал SEL в памяти: синглтон-фабрика (фабрика транспорта, наблюдатели — пустой набор
+// до системы оповещений), hosted-регистрация ЯВНО переиспользует тот же инстанс:
+// AddHostedService<SelJournalCache>() создала бы второй экземпляр и память разъехалась
+// между эндпоинтом и фоновым циклом (урок SensorHistoryStore).
+builder.Services.AddSingleton(sp => new SelJournalCache(
+    () => sp.GetRequiredService<IpmiAccessor>().TryGetTransport(),
+    sp.GetRequiredService<ILogger<SelJournalCache>>(),
+    sp.GetServices<ISelJournalWatcher>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SelJournalCache>());
+
 // Через фабрику, а не AddSingleton<T>(): у конструктора есть необязательный каталог,
 // а встроенный контейнер не умеет подставлять значения по умолчанию.
 builder.Services.AddSingleton(sp => new SettingsStore(sp.GetRequiredService<ILogger<SettingsStore>>()));
@@ -114,6 +124,59 @@ app.MapGet("/api/history", (string? from, string? to, int? interval, string? sen
         query.IntervalSeconds,
         [.. result.Sensors.Select(s => new HistorySensorDto(s.Id, s.Name, s.Kind.ToString(), s.Unit))],
         [.. result.Series.Select(s => new HistorySeriesDto(s.Id, s.Points))]));
+});
+
+// Журнал событий BMC — из памяти службы (SelJournalCache): без обращений к KCS в
+// request-пути; наполнение и опрос новых записей — фоновый цикл кэша.
+app.MapGet("/api/sel/info", (SelJournalCache cache) =>
+{
+    var snap = cache.Snapshot();
+    var info = snap.Info;
+    return Results.Ok(new SelInfoDto(
+        info is not null ? $"0x{info.Version:X2}" : "—",
+        info?.EntryCount ?? 0,
+        info?.FreeSpaceBytes ?? 0,
+        info is not null ? SelEventDecoder.FormatTimestamp(info.LastAddTimeSeconds) : "—",
+        info is not null ? SelEventDecoder.FormatTimestamp(info.LastDeleteTimeSeconds) : "—",
+        snap.BmcTimeSeconds is { } bmc ? SelEventDecoder.FormatTimestamp(bmc) : null,
+        snap.BmcTimeSeconds is { } offsetBase ? (long)offsetBase - DateTimeOffset.UtcNow.ToUnixTimeSeconds() : null,
+        snap.State.ToString().ToLowerInvariant(),
+        snap.CachedCount,
+        cache.PollIntervalSeconds));
+});
+
+app.MapGet("/api/sel/entries", (SelJournalCache cache, SensorSampler sampler, int? limit) =>
+{
+    var count = limit is null ? SelJournalCache.MaxPageSize : Math.Clamp(limit.Value, 1, SelJournalCache.MaxPageSize);
+    var snap = cache.Snapshot();
+    var records = cache.Slice(IpmiSelReader.FirstRecordId, count);
+
+    // Имена сенсоров и пороги — из живого снимка CIM-датчиков (снимок обычно свежее
+    // периода опроса, блокирующего обхода нет); кэш журнала хранит сырые записи.
+    var readings = SelReadingsBySensorNumber(sampler.Get(TimeSpan.FromSeconds(10)));
+
+    var entries = records
+        .Select(r =>
+        {
+            readings.TryGetValue(r.SensorNumber, out var reading);
+            return new SelEntryDto(
+                r.RecordId,
+                SelEventDecoder.FormatTimestamp(r.TimestampSeconds),
+                SelEventDecoder.SourceName(r.GeneratorId),
+                SelEventDecoder.IsClockNotSet(r.TimestampSeconds),
+                SelEventDecoder.SensorName(r, reading),
+                SelEventDecoder.SensorTypeName(r.SensorType),
+                SelEventDecoder.EventDescription(r, reading),
+                r.RawEventData);
+        })
+        .ToList();
+
+    return Results.Ok(new SelEntriesDto(
+        entries,
+        records.Count > 0 ? (ushort)(records[^1].RecordId + 1) : IpmiSelReader.FirstRecordId,
+        snap.CachedCount > records.Count,
+        snap.State is not SelCacheState.Ready,
+        snap.CachedCount));
 });
 
 app.MapGet("/api/profile", (BoardProfile profile) => new BoardProfileDto(
@@ -240,6 +303,14 @@ app.MapFallbackToFile("index.html");
 app.Logger.LogInformation("FanControl Service запущен на http://127.0.0.1:5080");
 app.Run();
 
+/// <summary>Живой снимок CIM-датчиков по номеру сенсора — для подписей записей SEL.</summary>
+static IReadOnlyDictionary<int, SensorReading> SelReadingsBySensorNumber(
+    IReadOnlyList<SensorReading> readings) =>
+    readings
+        .Where(r => r.SensorNumber is not null)
+        .GroupBy(r => r.SensorNumber!.Value)
+        .ToDictionary(g => g.Key, g => g.First());
+
 internal sealed record BmcInfoDto(
     string BoardName,
     bool IpmiAvailable,
@@ -283,3 +354,32 @@ internal sealed record HistoryResponseDto(
 internal sealed record HistorySensorDto(string Id, string Name, string Kind, string Unit);
 
 internal sealed record HistorySeriesDto(string Id, IReadOnlyList<double[]> Points);
+
+internal sealed record SelInfoDto(
+    string Version,
+    ushort EntryCount,
+    ushort FreeSpaceBytes,
+    string LastAddTime,
+    string LastDeleteTime,
+    string? BmcTime,
+    long? BmcTimeOffsetSeconds,
+    string CacheState,
+    int CachedCount,
+    int PollIntervalSeconds);
+
+internal sealed record SelEntryDto(
+    ushort RecordId,
+    string Time,
+    string Source,
+    bool ClockNotSet,
+    string Sensor,
+    string SensorType,
+    string Description,
+    string RawData);
+
+internal sealed record SelEntriesDto(
+    IReadOnlyList<SelEntryDto> Entries,
+    ushort NextRecordId,
+    bool HasMore,
+    bool Loading,
+    int CachedCount);

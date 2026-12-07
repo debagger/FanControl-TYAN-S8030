@@ -1,0 +1,60 @@
+﻿=== SEL probe v4 2026-12-07 09:45:08 ===
+read rec=0000 offset=0 count=FF: cc=0x00 payloadBytes=18 payload=[02 00 01 00 02 B0 F9 4D 6A 20 00 04 10 D1 6F 02 FF FF]
+  FIRST: next=0x0002 rid=0x0001 type=0x02 ts=1783495088 (2026-07-08 07:18:08) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x10) dir=0xD1 data=6F 02 FF oem=0xFF
+     raw=[01 00 02 B0 F9 4D 6A 20 00 04 10 D1 6F 02 FF FF]
+read rec=FFFF offset=0 count=FF: cc=0x00 payloadBytes=18 payload=[FF FF 8C 07 02 05 45 16 6B 20 00 04 01 32 81 59 31 32]
+  LAST: next=0xFFFF rid=0x078C type=0x02 ts=1796621573 (2026-12-07 05:32:53) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x01) dir=0x32 data=81 59 31 oem=0x32
+     raw=[8C 07 02 05 45 16 6B 20 00 04 01 32 81 59 31 32]
+partial rec=1 offset=0 count=8: cc=0x00 payload=[02 00 01 00 02 B0 F9 4D 6A 20]
+partial rec=1 offset=8 count=8: cc=0xC5 payload=[]
+  CHAIN-000: next=0x0002 rid=0x0001 type=0x02 ts=1783495088 (2026-07-08 07:18:08) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x10) dir=0xD1 data=6F 02 FF oem=0xFF
+     raw=[01 00 02 B0 F9 4D 6A 20 00 04 10 D1 6F 02 FF FF]
+  CHAIN-001: next=0x0003 rid=0x0002 type=0x02 ts=1783495104 (2026-07-08 07:18:24) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x22) dir=0xD3 data=6F 05 FF oem=0xFF
+     raw=[02 00 02 C0 F9 4D 6A 20 00 04 22 D3 6F 05 FF FF]
+  CHAIN-002: next=0x0004 rid=0x0003 type=0x02 ts=946684824 (2000-01-01 00:00:24) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x09) dir=0xD8 data=EF 04 FF oem=0xFF
+     raw=[03 00 02 98 43 6D 38 20 00 04 09 D8 EF 04 FF FF]
+  CHAIN-003: next=0x0005 rid=0x0004 type=0x02 ts=946684829 (2000-01-01 00:00:29) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x22) dir=0xD3 data=6F 00 FF oem=0xFF
+     raw=[04 00 02 9D 43 6D 38 20 00 04 22 D3 6F 00 FF FF]
+  CHAIN-004: next=0x0006 rid=0x0005 type=0x02 ts=946685108 (2000-01-01 00:05:08) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x22) dir=0xD3 data=6F 05 FF oem=0xFF
+     raw=[05 00 02 B4 44 6D 38 20 00 04 22 D3 6F 05 FF FF]
+  CHAIN-005: next=0x0007 rid=0x0006 type=0x02 ts=946684823 (2000-01-01 00:00:23) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x09) dir=0xD8 data=EF 04 FF oem=0xFF
+     raw=[06 00 02 97 43 6D 38 20 00 04 09 D8 EF 04 FF FF]
+  CHAIN-006: next=0x0008 rid=0x0007 type=0x02 ts=946684828 (2000-01-01 00:00:28) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x22) dir=0xD3 data=6F 00 FF oem=0xFF
+     raw=[07 00 02 9C 43 6D 38 20 00 04 22 D3 6F 00 FF FF]
+  CHAIN-007: next=0x0009 rid=0x0008 type=0x02 ts=946684834 (2000-01-01 00:00:34) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x14) dir=0xD4 data=6F 00 FF oem=0xFF
+     raw=[08 00 02 A2 43 6D 38 20 00 04 14 D4 6F 00 FF FF]
+  CHAIN-008: next=0x000A rid=0x0009 type=0x02 ts=946684838 (2000-01-01 00:00:38) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x22) dir=0xD3 data=6F 05 FF oem=0xFF
+     raw=[09 00 02 A6 43 6D 38 20 00 04 22 D3 6F 05 FF FF]
+  CHAIN-009: next=0x000B rid=0x000A type=0x02 ts=946684922 (2000-01-01 00:02:02) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x14) dir=0xD4 data=6F 00 FF oem=0xFF
+     raw=[0A 00 02 FA 43 6D 38 20 00 04 14 D4 6F 00 FF FF]
+  CHAIN-010: next=0x000C rid=0x000B type=0x02 ts=946684922 (2000-01-01 00:02:02) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x22) dir=0xD3 data=6F 00 FF oem=0xFF
+     raw=[0B 00 02 FA 43 6D 38 20 00 04 22 D3 6F 00 FF FF]
+  CHAIN-011: next=0x000D rid=0x000C type=0x02 ts=946684943 (2000-01-01 00:02:23) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x14) dir=0xD4 data=6F 00 FF oem=0xFF
+     raw=[0C 00 02 0F 44 6D 38 20 00 04 14 D4 6F 00 FF FF]
+  CHAIN-012: next=0x000E rid=0x000D type=0x02 ts=946684947 (2000-01-01 00:02:27) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x22) dir=0xD3 data=6F 05 FF oem=0xFF
+     raw=[0D 00 02 13 44 6D 38 20 00 04 22 D3 6F 05 FF FF]
+  CHAIN-013: next=0x000F rid=0x000E type=0x02 ts=946684983 (2000-01-01 00:03:03) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x14) dir=0xD4 data=6F 00 FF oem=0xFF
+     raw=[0E 00 02 37 44 6D 38 20 00 04 14 D4 6F 00 FF FF]
+  CHAIN-014: next=0x0010 rid=0x000F type=0x02 ts=946684983 (2000-01-01 00:03:03) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x22) dir=0xD3 data=6F 00 FF oem=0xFF
+     raw=[0F 00 02 37 44 6D 38 20 00 04 22 D3 6F 00 FF FF]
+  CHAIN-015: next=0x0011 rid=0x0010 type=0x02 ts=946685363 (2000-01-01 00:09:23) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x14) dir=0xD4 data=6F 00 FF oem=0xFF
+     raw=[10 00 02 B3 45 6D 38 20 00 04 14 D4 6F 00 FF FF]
+  CHAIN-016: next=0x0012 rid=0x0011 type=0x02 ts=946685367 (2000-01-01 00:09:27) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x22) dir=0xD3 data=6F 05 FF oem=0xFF
+     raw=[11 00 02 B7 45 6D 38 20 00 04 22 D3 6F 05 FF FF]
+  CHAIN-017: next=0x0013 rid=0x0012 type=0x02 ts=946685389 (2000-01-01 00:09:49) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x14) dir=0xD4 data=6F 00 FF oem=0xFF
+     raw=[12 00 02 CD 45 6D 38 20 00 04 14 D4 6F 00 FF FF]
+  CHAIN-018: next=0x0014 rid=0x0013 type=0x02 ts=946685389 (2000-01-01 00:09:49) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x22) dir=0xD3 data=6F 00 FF oem=0xFF
+     raw=[13 00 02 CD 45 6D 38 20 00 04 22 D3 6F 00 FF FF]
+  CHAIN-019: next=0x0015 rid=0x0014 type=0x02 ts=946685438 (2000-01-01 00:10:38) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x14) dir=0xD4 data=6F 02 FF oem=0xFF
+     raw=[14 00 02 FE 45 6D 38 20 00 04 14 D4 6F 02 FF FF]
+  CHAIN-020: next=0x0016 rid=0x0015 type=0x02 ts=946685460 (2000-01-01 00:11:00) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x14) dir=0xD4 data=6F 00 FF oem=0xFF
+     raw=[15 00 02 14 46 6D 38 20 00 04 14 D4 6F 00 FF FF]
+  CHAIN-021: next=0x0017 rid=0x0016 type=0x02 ts=946685464 (2000-01-01 00:11:04) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x22) dir=0xD3 data=6F 05 FF oem=0xFF
+     raw=[16 00 02 18 46 6D 38 20 00 04 22 D3 6F 05 FF FF]
+  CHAIN-022: next=0x0018 rid=0x0017 type=0x02 ts=946685470 (2000-01-01 00:11:10) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x14) dir=0xD4 data=6F 00 FF oem=0xFF
+     raw=[17 00 02 1E 46 6D 38 20 00 04 14 D4 6F 00 FF FF]
+  CHAIN-023: next=0x0019 rid=0x0018 type=0x02 ts=946685470 (2000-01-01 00:11:10) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x22) dir=0xD3 data=6F 00 FF oem=0xFF
+     raw=[18 00 02 1E 46 6D 38 20 00 04 22 D3 6F 00 FF FF]
+  CHAIN-024: next=0x001A rid=0x0019 type=0x02 ts=946685551 (2000-01-01 00:12:31) gen=0x20 evm=0x00 sensor=Fan (0x04 num 0x14) dir=0xD4 data=6F 00 FF oem=0xFF
+     raw=[19 00 02 6F 46 6D 38 20 00 04 14 D4 6F 00 FF FF]
+=== done ===
