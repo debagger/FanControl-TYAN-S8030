@@ -748,6 +748,7 @@ body {
 
 .fan-row-head .num {
   text-align: right;
+  font-size: inherit;
 }
 
 .fan-name {

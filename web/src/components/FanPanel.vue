@@ -93,7 +93,13 @@ const rows = computed(() =>
         </span>
 
         <span>
-          <span class="chip chip-sm" :class="row.auto ? 'chip-auto' : 'chip-manual'">
+          <!-- Для канала без управления режим не показывают: переключатель заблокирован,
+               и «авто/ручной» была бы ложью — регулировать всё равно нечем. -->
+          <span
+            v-if="row.manageable"
+            class="chip chip-sm"
+            :class="row.auto ? 'chip-auto' : 'chip-manual'"
+          >
             {{ row.auto ? 'авто' : 'ручной' }}
           </span>
           <span v-if="row.failsafe" class="chip chip-sm chip-alarm">failsafe</span>
