@@ -60,6 +60,17 @@ not just the BMC). This is why the failsafe exists.
 | Runtime | nothing to install — the package is self-contained |
 | Rights | administrator — only for installing and starting the service |
 
+## Download
+
+Every release carries a `FanControl-<version>-win-x64.zip`: `app\` (the self-contained
+distribution) and `install-service.ps1` beside it. Unzip anywhere on a local disk and run
+`install-service.ps1` in PowerShell as administrator — the service is installed to
+`C:\Program Files\FanControl`, autostart is registered and the tray is added to startup.
+Re-running the script on a newer archive updates the installation in place; settings and
+logs live in `%ProgramData%\FanControl` and survive both install and update.
+
+Releases: <https://github.com/debagger/FanControl-TYAN-S8030/releases>
+
 ## Installation
 
 The distributable is one folder with `FanControl.Tray.exe`, `FanControl.Service.exe` and

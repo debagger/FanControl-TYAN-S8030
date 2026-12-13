@@ -12,15 +12,29 @@
 
     tools\install-service.ps1
     tools\install-service.ps1 -Source D:\dist\fancontrol -Target 'D:\Apps\FanControl'
+
+  Inside a release package the script sits at the archive root next to app\,
+  so plain "run as administrator" installs that package in place.
 #>
 param(
-    [string]$Source = (Join-Path (Split-Path $PSScriptRoot -Parent) 'publish\app'),
+    [string]$Source,
     [string]$Target = (Join-Path $env:ProgramFiles 'FanControl'),
     [string]$ServiceName = 'FanControlService',
     [switch]$SkipTrayAutostart
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Inside a release package the distribution sits in app\ next to this script;
+# inside a source checkout it is publish\app one level above tools\.
+if (-not $Source) {
+    $nextToScript = Join-Path $PSScriptRoot 'app'
+    if (Test-Path (Join-Path $nextToScript 'FanControl.Service.exe')) {
+        $Source = $nextToScript
+    } else {
+        $Source = Join-Path (Split-Path $PSScriptRoot -Parent) 'publish\app'
+    }
+}
 
 function Step([string]$text) { Write-Host "`n== $text" -ForegroundColor Cyan }
 

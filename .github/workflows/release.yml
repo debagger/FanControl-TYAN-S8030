@@ -1,0 +1,48 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build distributable
+        shell: pwsh
+        run: .\build.ps1
+
+      - name: Package release archive
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $stage = Join-Path $env:RUNNER_TEMP 'package'
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          New-Item -ItemType Directory -Path (Join-Path $stage 'app') -Force | Out-Null
+          Copy-Item publish\app\* (Join-Path $stage 'app') -Recurse -Force
+          Copy-Item tools\install-service.ps1 $stage
+          Copy-Item README.md $stage
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath "FanControl-$tag-win-x64.zip" -Force
+
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          gh release create $tag "FanControl-$tag-win-x64.zip" --title "FanControl $tag" --generate-notes
