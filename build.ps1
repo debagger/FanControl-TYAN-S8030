@@ -1,15 +1,15 @@
-﻿# Собирает распространяемую папку приложения:
-#   web  ->  Vue-сборка в wwwroot службы
-#   служба + трей  ->  два self-contained exe в один каталог
-#   README.md  ->  инструкция по установке рядом с exe и уровнем выше
+# Builds the distributable application folder:
+#   web  ->  Vue build into the service wwwroot
+#   service + tray  ->  two self-contained exes into one directory
+#   README.md  ->  installation guide next to the exe and one level above
 #
-# Оба exe обязаны лежать рядом: трей ищет службу именно рядом с собой, по этому
-# признаку активируется пункт «Установить службу» в его меню.
+# Both exes must sit side by side: the tray looks for the service next to
+# itself, and only then the "Install service" item is active in its menu.
 #
-# Результат не требует на целевой машине ни .NET, ни Node, ни Visual C++ Redistributable.
+# The result requires no .NET, no Node, no Visual C++ Redistributable on the target machine.
 #
-#   .\build.ps1                 # полная сборка в publish\app
-#   .\build.ps1 -SkipFrontend   # переиспользовать уже собранный UI
+#   .\build.ps1                 # full build into publish\app
+#   .\build.ps1 -SkipFrontend   # reuse the already built UI
 #   .\build.ps1 -Output D:\dist\fancontrol
 
 [CmdletBinding()]
@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 function Step([string]$text) { Write-Host "`n== $text" -ForegroundColor Cyan }
-function Fail([string]$text) { Write-Host "ОШИБКА: $text" -ForegroundColor Red; exit 1 }
+function Fail([string]$text) { Write-Host "ERROR: $text" -ForegroundColor Red; exit 1 }
 
 if ([string]::IsNullOrWhiteSpace($Output)) {
     $Output = Join-Path $PSScriptRoot 'publish\app'
@@ -38,7 +38,7 @@ $tray = Join-Path $PSScriptRoot 'src\FanControl.Tray\FanControl.Tray.csproj'
 $readme = Join-Path $PSScriptRoot 'docs\installation.md'
 
 if (-not $SkipFrontend) {
-    Step 'интерфейс: npm ci + сборка'
+    Step 'UI: npm ci + build'
     Push-Location $web
     try {
         & npm ci --no-audit --no-fund
@@ -49,35 +49,35 @@ if (-not $SkipFrontend) {
     finally { Pop-Location }
 }
 
-Step "очистка $Output"
+Step "cleaning $Output"
 if (Test-Path $Output) { Remove-Item $Output -Recurse -Force }
 New-Item -ItemType Directory -Path $Output -Force | Out-Null
 
-Step 'публикация службы'
+Step 'publishing the service'
 & dotnet publish $service -c $Configuration -r win-x64 --self-contained true -o $Output --nologo
-if ($LASTEXITCODE -ne 0) { Fail 'публикация службы' }
+if ($LASTEXITCODE -ne 0) { Fail 'service publish' }
 
-Step 'публикация трея'
+Step 'publishing the tray'
 & dotnet publish $tray -c $Configuration -r win-x64 --self-contained true -o $Output --nologo
-if ($LASTEXITCODE -ne 0) { Fail 'публикация трея' }
+if ($LASTEXITCODE -ne 0) { Fail 'tray publish' }
 
-Step 'копирование README'
-if (-not (Test-Path $readme)) { Fail "не найден $readme" }
+Step 'copying README'
+if (-not (Test-Path $readme)) { Fail "not found: $readme" }
 
-# Копии пишутся в UTF-8 с BOM: инструкцию открывают блокнотом и читают из PowerShell,
-# а без BOM те показывают кириллицу мусором.
+# The copies are written in UTF-8 with BOM: the guide is opened in Notepad and read from
+# PowerShell, and without a BOM they show Cyrillic as garbage.
 $readmeText = [System.IO.File]::ReadAllText($readme, [System.Text.Encoding]::UTF8)
 $utf8Bom = New-Object System.Text.UTF8Encoding($true)
 [System.IO.File]::WriteAllText((Join-Path $Output 'README.md'), $readmeText, $utf8Bom)
 
-# Тот же файл уровнем выше: publish\README.md остаётся на месте, когда
-# publish\app пересобирается с нуля.
+# The same file one level up: publish\README.md stays in place when
+# publish\app is rebuilt from scratch.
 $parent = Split-Path $Output -Parent
 if (-not [string]::IsNullOrWhiteSpace($parent) -and (Test-Path $parent)) {
     [System.IO.File]::WriteAllText((Join-Path $parent 'README.md'), $readmeText, $utf8Bom)
 }
 
-Step 'проверка содержимого'
+Step 'checking the content'
 $required = @(
     'FanControl.Service.exe',
     'FanControl.Tray.exe',
@@ -89,14 +89,14 @@ $required = @(
 )
 
 $missing = @($required | Where-Object { -not (Test-Path (Join-Path $Output $_)) })
-if ($missing.Count -gt 0) { Fail ('отсутствуют: ' + ($missing -join ', ')) }
+if ($missing.Count -gt 0) { Fail ('missing: ' + ($missing -join ', ')) }
 
 $files = Get-ChildItem $Output -Recurse -File
 $sizeMb = [math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB, 1)
 
 Write-Host ''
-Write-Host ("ГОТОВО: {0} файлов, {1} МБ" -f $files.Count, $sizeMb) -ForegroundColor Green
-Write-Host ("Папка: {0}" -f (Resolve-Path $Output))
+Write-Host ("DONE: {0} files, {1} MB" -f $files.Count, $sizeMb) -ForegroundColor Green
+Write-Host ("Folder: {0}" -f (Resolve-Path $Output))
 Write-Host ''
-Write-Host 'Запуск: FanControl.Tray.exe из этой папки.'
-Write-Host 'Первый раз: меню трея -> «Установить службу…», затем «Запустить службу».'
+Write-Host 'Run: FanControl.Tray.exe from this folder.'
+Write-Host 'First time: tray menu -> "Install service...", then "Start service".'

@@ -81,13 +81,11 @@ Invoke-RestMethod http://127.0.0.1:5080/api/info
 
 Important to read before changing duty.
 
-- **Automatic regulation is not implemented yet.** The application shows sensors
-  and allows setting duty manually; cooling curves are the next stage.
 - **The BMC firmware has no "auto" mode.** The command returning control is rejected,
-  so the set duty persists after the service stops. Full
-  RPM can be restored manually (100 %) or by rebooting the BMC.
-- **Only channel 0 is controlled** (`CPU_FAN`). `SYS_FAN_1` is a 3-pin fan,
-  PWM does not affect it; the other channels are not verified.
+  so the set duty persists after the service stops. Full RPM can be restored manually (100 %)
+  or by rebooting the BMC; the failsafe sets 100 % when a source sensor is lost.
+- **Not every header responds to PWM.** 3-pin fans ignore duty; the channel probe marks such
+  channels "no fan" / "not controllable" and blocks their controls.
 - The web interface listens only on `127.0.0.1` — it is unreachable from other machines.
 
 ## Uninstall
