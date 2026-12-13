@@ -122,7 +122,7 @@ Needs clarification during development — this is the only unresolved item.
 ```
 Windows service (LocalSystem)        →  tray icon (minimal control)
   ├─ sensor polling: CIM + NVML      →  web interface in the browser
-  ├─ regulator: zones, curves         (monitoring, settings, charts)
+  ├─ regulator: thresholds, bands      (monitoring, settings, charts)
   ├─ PWM writes: OEM 0x2E/0x44
   └─ failsafe on sensor loss
 ```
@@ -153,7 +153,7 @@ Everything in `tools/`, each script requires running as administrator and writes
 ## Conclusion
 
 There are no technical blockers. The core of the application — a service that reads temperatures
-(CIM + NVML), computes the setpoint from curves, and writes it with the IPMI OEM command — is feasible
+(CIM + NVML), computes the setpoint from thresholds and bands, and writes it with the IPMI OEM command — is feasible
 on .NET without third-party drivers and without BIOS/BMC changes.
 
 Before implementation, one question must be closed: which channels control the chassis

@@ -4,7 +4,7 @@
 
 A host application for sensor monitoring and adaptive fan control
 on the TYAN S8030GM2NE board under Windows. The task is to replace the BMC firmware's
-all-or-nothing cooling with cooling curves, so the machine stays cold without constant
+all-or-nothing cooling with threshold-based regulation, so the machine stays cold without constant
 100 % noise.
 
 There is no network access to the BMC: the only channel is in-band IPMI through the Windows

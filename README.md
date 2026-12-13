@@ -43,7 +43,7 @@ without constant 100 % fan noise.
 |---|---|
 | Sensors | WMI `Microsoft_IPMI.RequestResponse` (in-band IPMI over KCS at I/O `0xCA2`); `Get SDR` via the board-specific command pair `0x0A/0x23` |
 | Fan control | OEM command NetFn `0x2E`, Cmd `0x44`, 6-byte payload `FD 19 00 <channel> 01 <duty>` |
-| Regulation | per-loop PID-like curve: target duty from thresholds and bands, ramp-limited, written every tick |
+| Regulation | threshold-based loop: target duty from thresholds and bands, ramp-limited, written every tick |
 | History | ring buffer on the service, 24 h depth, aggregated at the loop period; charted by the UI from `/api/history` |
 | UI | static Vue 3 bundle in `wwwroot`, served by the service; REST API under `/api/*` |
 
