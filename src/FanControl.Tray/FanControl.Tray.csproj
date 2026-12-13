@@ -9,10 +9,12 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyTitle>FanControl</AssemblyTitle>
     <Product>FanControl for TYAN S8030</Product>
+    <!-- Patched .NET 10 runtime line for the self-contained publish (CVE-2026-128145). -->
+    <RuntimeFrameworkVersion Condition="'$(SelfContained)' == 'true'">10.0.16</RuntimeFrameworkVersion>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="System.ServiceProcess.ServiceController" Version="11.0.0" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.16" />
   </ItemGroup>
 
 </Project>
