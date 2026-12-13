@@ -3,38 +3,38 @@ using FanControl.Ipmi;
 namespace FanControl.Service;
 
 /// <summary>
-/// Стык для будущей системы оповещений о журнале: реализующие сервисы уведомляются о
-/// новых прочитанных записях SEL. Вызывается вне блокировки кэша и один раз на запись;
-/// набор реализаций пуст до появления системы оповещений.
+/// Seam for a future journal notification system: implementing services are notified about
+/// newly read SEL records. Called outside the cache lock and once per batch;
+/// the set of implementations is empty until a notification system appears.
 /// </summary>
 public interface ISelJournalWatcher
 {
     void OnNewRecords(IReadOnlyList<SelRecord> records);
 }
 
-/// <summary>Состояние журнала в памяти службы.</summary>
+/// <summary>Journal state in the service memory.</summary>
 public enum SelCacheState
 {
-    /// <summary>Кэш пуст: первичного чтения ещё не было.</summary>
+    /// <summary>Cache empty: the primary read has not happened yet.</summary>
     Empty,
 
-    /// <summary>Журнал читается (первичное чтение или полное перечитывание).</summary>
+    /// <summary>Journal is being read (primary read or full re-read).</summary>
     Loading,
 
-    /// <summary>Кэш актуален; выполняются только дочитки новых записей.</summary>
+    /// <summary>Cache is up to date; only incremental reads of new records run.</summary>
     Ready,
 
-    /// <summary>Журнал сброшен извне: в очереди полное перечитывание.</summary>
+    /// <summary>Journal was reset externally: a full re-read is queued.</summary>
     Rescanning,
 }
 
-/// <summary>Снимок состояния кэша для эндпоинтов.</summary>
-/// <param name="State">Состояние журнала.</param>
-/// <param name="CachedCount">Число записей в памяти.</param>
-/// <param name="JournalCount">Число записей журнала по последнему <c>Get SEL Info</c> (учтённое).</param>
-/// <param name="LastRecordId">ID последней записанной записи (граница дочитки).</param>
-/// <param name="Info">Последняя сводка журнала.</param>
-/// <param name="BmcTimeSeconds">Последнее чтение часов BMC (сырые секунды).</param>
+/// <summary>Cache state snapshot for the endpoints.</summary>
+/// <param name="State">Journal state.</param>
+/// <param name="CachedCount">Number of records in memory.</param>
+/// <param name="JournalCount">Journal record count per the last <c>Get SEL Info</c> (accounted).</param>
+/// <param name="LastRecordId">ID of the last recorded entry (incremental-read boundary).</param>
+/// <param name="Info">Last journal summary.</param>
+/// <param name="BmcTimeSeconds">Last BMC clock reading (raw seconds).</param>
 public sealed record SelCacheSnapshot(
     SelCacheState State,
     int CachedCount,
@@ -44,21 +44,21 @@ public sealed record SelCacheSnapshot(
     uint? BmcTimeSeconds);
 
 /// <summary>
-/// Журнал событий BMC в памяти службы: при запуске читается фоном (свежие записи первыми,
-/// затем старняя история порциями), далее раз в опрос проверяется появление новых записей
-/// и дочитываются только они. Журнал очищен извне (число записей уменьшилось) — полное
-/// перечитывание. Чтение порционное: доля канала KCS под журналом ограничена паузами
-/// между порциями, цикл регулирования не голодает.
+/// BMC event journal in the service memory: read in the background at startup (fresh records
+/// first, then older history in chunks), then every poll checks for new records
+/// and reads only them. Journal cleared externally (record count decreased) — a full
+/// re-read. Reading is chunked: the KCS channel share taken by the journal is bounded by pauses
+/// between chunks, the regulation loop does not starve.
 /// </summary>
 public sealed class SelJournalCache : IHostedService
 {
-    /// <summary>Сколько последних записей читаются первыми (вкладке нужны прежде всего они).</summary>
+    /// <summary>How many recent records are read first (the tab needs them above all).</summary>
     public const int TailSize = 300;
 
-    /// <summary>Максимальный размер страницы для эндпоинта (размер журнала с запасом).</summary>
+    /// <summary>Maximum page size for the endpoint (journal size with headroom).</summary>
     public const int MaxPageSize = 5000;
 
-    /// <summary>Период опроса новых записей — граница задержки будущих оповещений.</summary>
+    /// <summary>Poll period for new records — the upper bound of future notification delay.</summary>
     public const int DefaultPollIntervalSeconds = 60;
 
     private const int TailChunkSize = 25;
@@ -97,7 +97,7 @@ public sealed class SelJournalCache : IHostedService
         _failurePause = failurePause ?? FailurePause;
     }
 
-    /// <summary>Период опроса в секундах (для интерфейса).</summary>
+    /// <summary>Poll period in seconds (for the interface).</summary>
     public int PollIntervalSeconds => (int)Math.Round(_pollInterval.TotalSeconds);
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -133,8 +133,8 @@ public sealed class SelJournalCache : IHostedService
             }
             catch (Exception ex)
             {
-                // Сбой такта не фатален: следующий цикл повторит чтение (правило проекта).
-                _log.LogWarning(ex, "Не удалось прочитать журнал SEL; повтор на следующем цикле");
+                // A failed tick is not fatal: the next cycle retries the read (project rule).
+                _log.LogWarning(ex, "Failed to read SEL journal; retry on the next cycle");
                 try { await Task.Delay(_failurePause, ct); }
                 catch (OperationCanceledException) { return; }
             }
@@ -146,14 +146,14 @@ public sealed class SelJournalCache : IHostedService
         get { lock (_gate) return _state; }
     }
 
-    /// <summary>Первичное наполнение: сначала свежие записи (хвост), затем старняя история.</summary>
+    /// <summary>Primary fill: fresh records first (tail), then older history.</summary>
     private async Task FillAsync(CancellationToken ct)
     {
-        var transport = _transport() ?? throw new InvalidOperationException("IPMI-транспорт недоступен");
+        var transport = _transport() ?? throw new InvalidOperationException("IPMI transport unavailable");
         var reader = new IpmiSelReader(transport);
 
         var info = SelInfo.Parse(reader.GetSelInfo())
-            ?? throw new InvalidOperationException("Get SEL Info не выполнен");
+            ?? throw new InvalidOperationException("Get SEL Info failed");
         var time = reader.GetSelTime();
 
         lock (_gate)
@@ -172,13 +172,13 @@ public sealed class SelJournalCache : IHostedService
             return;
         }
 
-        // Хвост: последние TailSize записей, порциями.
+        // Tail: the last TailSize records, in chunks.
         ushort tailFrom = info.EntryCount > TailSize
             ? (ushort)(info.EntryCount - TailSize)
             : IpmiSelReader.FirstRecordId;
         await ReadChunkedAsync(reader, tailFrom, (ushort)(info.EntryCount + 1), TailChunkSize, ct);
 
-        // Старняя история: от первой записи журнала до первой записи хвоста.
+        // Older history: from the first journal record to the first tail record.
         ushort tailFirst;
         lock (_gate) tailFirst = _records.Count > 0 ? _records[0].RecordId : (ushort)0;
         if (tailFirst > IpmiSelReader.FirstRecordId)
@@ -187,7 +187,7 @@ public sealed class SelJournalCache : IHostedService
         lock (_gate) _state = SelCacheState.Ready;
     }
 
-    /// <summary>Чтение от <paramref name="from"/> до записи, меньшей <paramref name="stopExclusive"/>.</summary>
+    /// <summary>Read from <paramref name="from"/> up to the record before <paramref name="stopExclusive"/>.</summary>
     private async Task ReadChunkedAsync(
         IpmiSelReader reader, ushort from, ushort stopExclusive, int chunkSize, CancellationToken ct)
     {
@@ -199,7 +199,7 @@ public sealed class SelJournalCache : IHostedService
             var chunk = reader.ReadRecords(current, chunkSize);
             if (!chunk.IsSuccess)
             {
-                _log.LogWarning("Чтение журнала SEL остановлено: код 0x{Code:X2}", chunk.CompletionCode);
+                _log.LogWarning("SEL journal read stopped: code 0x{Code:X2}", chunk.CompletionCode);
                 return;
             }
 
@@ -213,14 +213,14 @@ public sealed class SelJournalCache : IHostedService
         }
     }
 
-    /// <summary>Проверка новых записей: один <c>Get SEL Info</c> и, при росте, дочитка.</summary>
+    /// <summary>Check for new records: one <c>Get SEL Info</c> and, on growth, an incremental read.</summary>
     private async Task PollAsync(CancellationToken ct)
     {
-        var transport = _transport() ?? throw new InvalidOperationException("IPMI-транспорт недоступен");
+        var transport = _transport() ?? throw new InvalidOperationException("IPMI transport unavailable");
         var reader = new IpmiSelReader(transport);
 
         var info = SelInfo.Parse(reader.GetSelInfo())
-            ?? throw new InvalidOperationException("Get SEL Info не выполнен");
+            ?? throw new InvalidOperationException("Get SEL Info failed");
         var time = reader.GetSelTime();
 
         bool needsRescan;
@@ -238,7 +238,7 @@ public sealed class SelJournalCache : IHostedService
 
         if (needsRescan)
         {
-            _log.LogInformation("Журнал SEL изменён извне (записей стало меньше) — полное перечитывание");
+            _log.LogInformation("SEL journal changed externally (record count decreased) — full re-read");
             lock (_gate)
             {
                 _records = [];
@@ -252,8 +252,8 @@ public sealed class SelJournalCache : IHostedService
         if (expectedNew <= 0)
             return;
 
-        // Дочитка только записей с ID больше последней записанной; пропуски ID обходятся
-        // штатно (обход по ID следующей записи).
+        // Incremental read of records with ID greater than the last recorded one; ID gaps are
+        // handled normally (walk by next-record ID).
         var read = 0;
         var current = (ushort)(from + 1);
         while (read < expectedNew && read < IncrementalChunkSize)
@@ -263,7 +263,7 @@ public sealed class SelJournalCache : IHostedService
             var chunk = reader.ReadRecords(current, Math.Min(IncrementalChunkSize, expectedNew - read));
             if (!chunk.IsSuccess)
             {
-                _log.LogWarning("Дочитка журнала SEL остановлена: код 0x{Code:X2}", chunk.CompletionCode);
+                _log.LogWarning("SEL journal incremental read stopped: code 0x{Code:X2}", chunk.CompletionCode);
                 break;
             }
 
@@ -278,8 +278,8 @@ public sealed class SelJournalCache : IHostedService
                 await Task.Delay(ChunkPause, ct);
         }
 
-        // Учёт продвигается на прочитанное: остаток (если уперлись в предел порции)
-        // дочитается на следующем опросе.
+        // Accounting advances by what was read: the remainder (if the chunk limit was hit)
+        // is read on the next poll.
         lock (_gate) _journalCount += read;
     }
 
@@ -298,8 +298,8 @@ public sealed class SelJournalCache : IHostedService
             }
         }
 
-        // Наблюдатели — вне блокировки: будущий получатель оповещений не должен
-        // блокировать чтение журнала.
+        // Watchers — outside the lock: the future notification receiver must not
+        // block journal reading.
         foreach (var watcher in _watchers)
         {
             try
@@ -308,12 +308,12 @@ public sealed class SelJournalCache : IHostedService
             }
             catch (Exception ex)
             {
-                _log.LogWarning(ex, "Наблюдатель журнала SEL завершился с ошибкой");
+                _log.LogWarning(ex, "SEL journal watcher failed with an error");
             }
         }
     }
 
-    /// <summary>Снимок состояния для эндпоинтов.</summary>
+    /// <summary>State snapshot for the endpoints.</summary>
     public SelCacheSnapshot Snapshot()
     {
         lock (_gate)
@@ -322,7 +322,7 @@ public sealed class SelJournalCache : IHostedService
         }
     }
 
-    /// <summary>Срез записей с ID не меньше <paramref name="from"/>, по возрастанию ID.</summary>
+    /// <summary>Slice of records with ID not less than <paramref name="from"/>, ascending by ID.</summary>
     public IReadOnlyList<SelRecord> Slice(ushort from, int limit)
     {
         lock (_gate)

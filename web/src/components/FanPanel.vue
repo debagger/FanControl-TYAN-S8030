@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { FanStatus } from '../types'
+import { t } from '../lib/i18n'
 
 const props = defineProps<{
   fans: FanStatus[]
   rpms: Record<string, number | null>
-  /** Сохранённая ручная скважность по каналам — чтобы слайдер не начинал с 50 %. */
+  /** Saved manual duty per channel — so the slider does not start at 50 %. */
   manual: Record<number, number>
-  /** Результат проверки канала: не даёт управлять тем, что не реагирует на ШИМ. */
+  /** Channel probe result: keeps control away from what does not respond to PWM. */
   capabilities: Record<number, string>
-  /** Канал, который проверяется прямо сейчас; блокирует повторный запуск. */
+  /** The channel being probed right now; blocks a re-run. */
   probing: number | null
 }>()
 
@@ -24,10 +25,10 @@ const drafts = ref<Record<number, number>>({})
 const busy = ref<number | null>(null)
 
 /**
- * Каналом, который заведомо не реагирует на ШИМ (3-контактный вентилятор или пустой
- * разъём), нельзя управлять: ни переключатель режима, ни слайдер не имеют смысла.
- * Шестерёнка остаётся всегда — после замены вентилятора канал нужно проверить заново,
- * и это единственный вход в диалог.
+ * A channel that is known not to respond to PWM (a 3-pin fan or an empty
+ * header) must not be controlled: neither the mode switch nor the slider make sense.
+ * The gear always stays — after a fan replacement the channel must be re-probed,
+ * and this is the only entry into the dialog.
  */
 function operable(channel: number): boolean {
   const capability = props.capabilities[channel]
@@ -35,9 +36,7 @@ function operable(channel: number): boolean {
 }
 
 function reasonFor(channel: number): string {
-  return props.capabilities[channel] === 'NoFan'
-    ? 'На разъёме нет вентилятора'
-    : 'Вентилятор не реагирует на ШИМ (вероятно, 3-контактный)'
+  return props.capabilities[channel] === 'NoFan' ? t('fans.blocked.noFan') : t('fans.blocked.notControllable')
 }
 
 function draftFor(channel: number): number {
@@ -73,17 +72,17 @@ const rows = computed(() =>
 <template>
   <article class="panel panel-fans">
     <header class="panel-head">
-      <h2>Вентиляторы</h2>
-      <span class="panel-note">каналы PWM платы</span>
+      <h2>{{ t('fans.title') }}</h2>
+      <span class="panel-note">{{ t('fans.note') }}</span>
     </header>
 
     <div class="fan-table">
       <div class="fan-row fan-row-head">
-        <span>Разъём</span>
-        <span>Режим</span>
-        <span class="num">Уставка</span>
-        <span class="num">Обороты</span>
-        <span>Управление</span>
+        <span>{{ t('fans.col.header') }}</span>
+        <span>{{ t('fans.col.mode') }}</span>
+        <span class="num">{{ t('fans.col.setpoint') }}</span>
+        <span class="num">{{ t('fans.col.rpm') }}</span>
+        <span>{{ t('fans.col.control') }}</span>
       </div>
 
       <div v-for="row in rows" :key="row.channel" class="fan-row">
@@ -93,29 +92,29 @@ const rows = computed(() =>
         </span>
 
         <span>
-          <!-- Для канала без управления режим не показывают: переключатель заблокирован,
-               и «авто/ручной» была бы ложью — регулировать всё равно нечем. -->
+          <!-- For a channel without control the mode is not shown: the switch is
+               disabled, and "auto/manual" would be a lie — there is nothing to regulate. -->
           <span
             v-if="row.manageable"
             class="chip chip-sm"
             :class="row.auto ? 'chip-auto' : 'chip-manual'"
           >
-            {{ row.auto ? 'авто' : 'ручной' }}
+            {{ row.auto ? t('fans.mode.auto') : t('fans.mode.manual') }}
           </span>
           <span v-if="row.failsafe" class="chip chip-sm chip-alarm">failsafe</span>
           <button
             v-if="!row.manageable"
             class="chip chip-sm chip-warn chip-action"
             :disabled="probing !== null"
-            title="Проверить канал заново (~20 с)"
+            :title="t('fans.probe.title')"
             @click="emit('probe', row.channel)"
           >
             {{
               probing === row.channel
-                ? 'проверяем…'
+                ? t('fans.probing')
                 : capabilities[row.channel] === 'NoFan'
-                  ? 'нет вентилятора'
-                  : 'не управляется'
+                  ? t('fans.capability.noFan')
+                  : t('fans.capability.notControllable')
             }}
           </button>
         </span>
@@ -138,16 +137,16 @@ const rows = computed(() =>
             :title="
               row.manageable
                 ? row.auto
-                  ? 'Переключить в ручной режим'
-                  : 'Включить авторегулирование'
-                : row.blockedReason + ': управление недоступно'
+                  ? t('fans.switch.toManual')
+                  : t('fans.switch.toAuto')
+                : t('fans.switch.blocked', { reason: row.blockedReason ?? '' })
             "
             @click="emit('toggle', row.channel)"
           >
             <span class="switch-knob"></span>
           </button>
 
-          <button class="gear" title="Настройки и проверка канала" @click="emit('configure', row.channel)">
+          <button class="gear" :title="t('fans.gear.title')" @click="emit('configure', row.channel)">
             ⚙
           </button>
 
@@ -163,7 +162,7 @@ const rows = computed(() =>
                 @input="setDraft(row.channel, Number(($event.target as HTMLInputElement).value))"
               />
               <span class="mono draft">{{ draftFor(row.channel) }}%</span>
-              <button class="btn" :disabled="busy !== null" @click="apply(row.channel)">Применить</button>
+              <button class="btn" :disabled="busy !== null" @click="apply(row.channel)">{{ t('fans.apply') }}</button>
             </template>
           </template>
 

@@ -7,15 +7,15 @@ using FanControl.Ipmi;
 namespace FanControl.Service;
 
 /// <summary>
-/// Цикл регулирования: опрос датчиков, расчёт уставки, запись скважности.
+/// Regulation loop: poll sensors, compute the setpoint, write the duty.
 /// <para>
-/// Работает с момента запуска службы — отдельного «включить регулирование» нет.
-/// Управляются только вентиляторы с источниками температуры; остальные каналы служба
-/// не трогает вообще, чтобы ручные настройки не перебивались.
+/// Runs from the moment the service starts — there is no separate "enable regulation".
+/// Only fans with temperature sources are controlled; the service does not touch
+/// the other channels at all, so manual settings are not overridden.
 /// </para>
 /// <para>
-/// Каждый такт пишется в CSV в <c>%ProgramData%\FanControl\logs</c>: это единственный
-/// способ проверить на практике, есть ли автоколебания, и подобрать полосу.
+/// Every tick is written to CSV in <c>%ProgramData%\FanControl\logs</c>: this is the only
+/// way to check in practice whether there are oscillations and to tune the band.
 /// </para>
 /// </summary>
 public sealed class RegulationLoop(
@@ -31,7 +31,7 @@ public sealed class RegulationLoop(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation("Цикл регулирования запущен, каталог журналов: {Directory}", store.LogDirectory);
+        logger.LogInformation("Regulation loop started, log directory: {Directory}", store.LogDirectory);
 
         var sinceLastTick = Stopwatch.GetTimestamp();
 
@@ -52,13 +52,13 @@ public sealed class RegulationLoop(
                 }
                 catch (Exception ex)
                 {
-                    // Один сбойный такт не должен убивать цикл: вентиляторы продолжат
-                    // управляться на следующем.
-                    logger.LogError(ex, "Сбой такта регулирования");
+                    // A single failed tick must not kill the loop: the fans will continue
+                    // to be controlled on the next one.
+                    logger.LogError(ex, "Regulation tick failure");
                     runtime.Report(new Dictionary<int, FanDecision>(), DateTimeOffset.Now, ex.Message, settings.PeriodSeconds);
                 }
 
-                // Период считается от начала такта: чтение датчиков уже съело часть времени.
+                // The period is counted from the tick start: reading sensors already ate part of the time.
                 var remaining = period - Stopwatch.GetElapsedTime(tickStart);
                 if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
 
@@ -84,12 +84,12 @@ public sealed class RegulationLoop(
         if (transport is null)
         {
             runtime.Report(new Dictionary<int, FanDecision>(), DateTimeOffset.Now, ipmi.Error, settings.PeriodSeconds);
-            logger.LogWarning("IPMI недоступен, регулирование пропущено: {Error}", ipmi.Error);
+            logger.LogWarning("IPMI unavailable, regulation skipped: {Error}", ipmi.Error);
             return;
         }
 
-        // Чтение всех датчиков BMC занимает секунды, поэтому выдерживаем период
-        // как «начало такта к началу следующего», а не «чтение + пауза».
+        // Reading all BMC sensors takes seconds, so the period is kept
+        // as "tick start to next tick start", not "read + pause".
         var readings = sampler.Refresh();
 
         var actuator = new OemFanActuator(transport);
@@ -103,8 +103,8 @@ public sealed class RegulationLoop(
             var decision = controller.Update(readings, elapsed);
             decisions[fan.Channel] = decision;
 
-            // Пишем только при изменении: лишние запросы к BMC на этой прошивке
-            // бессмысленны и удлиняют такт.
+            // Write only on change: extra requests to the BMC on this firmware
+            // are pointless and lengthen the tick.
             if (_lastWritten.TryGetValue(fan.Channel, out var written) && written == decision.DutyPercent)
                 continue;
 
@@ -115,7 +115,7 @@ public sealed class RegulationLoop(
             }
             else
             {
-                logger.LogWarning("Запись канала {Channel} ({Duty}%) отклонена BMC: 0x{Code:X2}",
+                logger.LogWarning("Write of channel {Channel} ({Duty}%) rejected by BMC: 0x{Code:X2}",
                     fan.Channel, decision.DutyPercent, result.CompletionCode);
             }
         }
@@ -129,21 +129,21 @@ public sealed class RegulationLoop(
         if (_controllers.TryGetValue(fan.Channel, out var existing) && ReferenceEquals(existing.Config, fan))
             return existing.Controller;
 
-        // Настройки поменялись: сохраняем текущую скважность как стартовую, иначе
-        // правка порога вызывала бы скачок к 100 %.
+        // Settings changed: keep the current duty as the starting one, otherwise
+        // editing a threshold would cause a jump to 100 %.
         var initial = _controllers.TryGetValue(fan.Channel, out var previous)
             ? previous.Controller.CurrentDuty
             : _lastWritten.TryGetValue(fan.Channel, out var last) ? last : 100;
         var controller = new FanController(fan.ToFanSettings(), initial);
         _controllers[fan.Channel] = (fan, controller);
 
-        logger.LogInformation("Канал {Channel} ({Header}): авторегулирование, минимум {Min}%",
+        logger.LogInformation("Channel {Channel} ({Header}): auto-regulation, minimum {Min}%",
             fan.Channel, fan.Header, fan.MinPercent);
 
         return controller;
     }
 
-    /// <summary>Остановка службы: оставить вентиляторы на полных оборотах, а не «как было».</summary>
+    /// <summary>Service stop: leave the fans at full RPM, not "as it was".</summary>
     private void DriveToFullSpeed()
     {
         try
@@ -155,12 +155,12 @@ public sealed class RegulationLoop(
             foreach (var fan in store.Current.Fans.Where(f => f.IsAuto))
             {
                 var result = actuator.SetDuty(fan.Channel, 100);
-                logger.LogInformation("Остановка: канал {Channel} -> 100% (CC=0x{Code:X2})", fan.Channel, result.CompletionCode);
+                logger.LogInformation("Stop: channel {Channel} -> 100% (CC=0x{Code:X2})", fan.Channel, result.CompletionCode);
             }
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Не удалось перевести вентиляторы на 100% при остановке");
+            logger.LogError(ex, "Failed to move fans to 100% on stop");
         }
     }
 
@@ -194,7 +194,7 @@ public sealed class RegulationLoop(
         }
         catch (IOException ex)
         {
-            logger.LogWarning(ex, "Журнал регулирования недоступен");
+            logger.LogWarning(ex, "Regulation log unavailable");
         }
     }
 }

@@ -120,8 +120,8 @@ public sealed class CimSensorSource : ISensorSource
     {
         UnitDegreesCelsius => "°C",
         UnitRpm => "RPM",
-        UnitVolts => "В",
-        UnitWatts => "Вт",
+        UnitVolts => "V",
+        UnitWatts => "W",
         _ => "?",
     };
 

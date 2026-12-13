@@ -5,37 +5,37 @@ using Microsoft.Extensions.Hosting;
 
 namespace FanControl.Service;
 
-/// <summary>Метаданные сенсора для ответа /api/history (CSV хранит только id).</summary>
-/// <param name="Id">DeviceID сенсора (стабилен между перезагрузками при том же SDR).</param>
-/// <param name="Name">Имя из ElementName.</param>
-/// <param name="Kind">Тип величины.</param>
-/// <param name="Unit">Инженерные единицы.</param>
+/// <summary>Sensor metadata for the /api/history response (CSV stores only id).</summary>
+/// <param name="Id">Sensor DeviceID (stable across reboots with the same SDR).</param>
+/// <param name="Name">Name from ElementName.</param>
+/// <param name="Kind">Quantity type.</param>
+/// <param name="Unit">Engineering units.</param>
 public sealed record HistorySensorInfo(string Id, string Name, SensorKind Kind, string Unit);
 
-/// <summary>Ряд истории одного сенсора.</summary>
+/// <summary>History series of one sensor.</summary>
 /// <param name="Id">Sensor id.</param>
-/// <param name="Points">Пары [timestampMs, value] в хронологическом порядке; пропущенные слоты отсутствуют.</param>
+/// <param name="Points">[timestampMs, value] pairs in chronological order; missed slots are absent.</param>
 public sealed record HistorySeriesInfo(string Id, IReadOnlyList<double[]> Points);
 
-/// <summary>Результат запроса истории.</summary>
-/// <param name="Sensors">Метаданные сенсоров запроса (реестр стора).</param>
-/// <param name="Series">Ряды точек.</param>
+/// <summary>History query result.</summary>
+/// <param name="Sensors">Metadata of the queried sensors (store registry).</param>
+/// <param name="Series">Point series.</param>
 public sealed record HistoryQueryResult(
     IReadOnlyList<HistorySensorInfo> Sensors,
     IReadOnlyList<HistorySeriesInfo> Series);
 
 /// <summary>
-/// История показаний сенсоров: in-memory ring buffer на 24 часа + дневные CSV-файлы
-/// в <c>%ProgramData%\FanControl\history</c>.
+/// Sensor reading history: in-memory ring buffer for 24 hours + daily CSV files
+/// in <c>%ProgramData%\FanControl\history</c>.
 /// <para>
-/// Единственный источник для <c>/api/history</c>: ring покрывает весь retention,
-/// поэтому CSV на запросах не читается — IO из request-пути исключено.
+/// The single source for <c>/api/history</c>: the ring covers the whole retention,
+/// so CSV is not read on requests — IO is excluded from the request path.
 /// </para>
 /// <para>
-/// Точка съёма — <see cref="SensorSampler.Refresh"/>: <see cref="Record"/> вызывается
-/// на каждый снимок и выполняет только in-memory-операции под собственной блокировкой;
-/// CSV пишется фоновым циклом, никогда под блокировкой сэмплера. <see cref="Record"/>
-/// не бросает: сбой истории не должен влиять на регулирование (failsafe 100 %).
+/// Sampling point — <see cref="SensorSampler.Refresh"/>: <see cref="Record"/> is called
+/// on every snapshot and performs only in-memory operations under its own lock;
+/// CSV is written by the background loop, never under the sampler's lock. <see cref="Record"/>
+/// does not throw: a history failure must not affect regulation (failsafe 100 %).
 /// </para>
 /// </summary>
 public sealed class SensorHistoryStore : IHostedService
@@ -43,7 +43,7 @@ public sealed class SensorHistoryStore : IHostedService
     private const string FilePrefix = "sensor-";
     private const string TimestampFormat = "yyyy-MM-ddTHH:mm:sszzz";
 
-    /// <summary>Очередь CSV на случай недоступного диска: 2 часа бакетов, дальше старые отбрасываются.</summary>
+    /// <summary>CSV queue for an unavailable disk: 2 hours of buckets, older ones are dropped.</summary>
     private const int PendingCsvLimit = 720;
 
     private static readonly TimeSpan LoopPeriod = TimeSpan.FromSeconds(5);
@@ -67,8 +67,8 @@ public sealed class SensorHistoryStore : IHostedService
         _logger = logger;
         _timeProvider = timeProvider;
 
-        // Каталог можно подменить в тестах: иначе единственным местом проверки
-        // остаётся реальный %ProgramData% (паттерн SettingsStore).
+        // The directory can be substituted in tests: otherwise the only place to verify
+        // remains the real %ProgramData% (SettingsStore pattern).
         Directory = baseDirectory ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "FanControl");
@@ -80,9 +80,9 @@ public sealed class SensorHistoryStore : IHostedService
     public string HistoryDirectory { get; }
 
     /// <summary>
-    /// Записать снимок в историю. Вызывается из <see cref="SensorSampler"/> под его
-    /// блокировкой, поэтому внутри — только in-memory-операции; CSV остаётся фоновому
-    /// циклу. Не бросает ни при каком входе.
+    /// Record a snapshot into history. Called from <see cref="SensorSampler"/> under its
+    /// lock, so inside — only in-memory operations; CSV remains for the background
+    /// loop. Never throws on any input.
     /// </summary>
     public void Record(DateTimeOffset sampledAt, IReadOnlyList<SensorReading> readings)
     {
@@ -97,8 +97,8 @@ public sealed class SensorHistoryStore : IHostedService
                 {
                     values[reading.Id] = reading.Value;
 
-                    // Реестр метаданных: API обязан уметь подписать серию сенсора,
-                    // даже если он исчез из текущего снимка.
+                    // Metadata registry: the API must be able to label a sensor's series
+                    // even if it disappeared from the current snapshot.
                     _metadata[reading.Id] = new HistorySensorInfo(reading.Id, reading.Name, reading.Kind, reading.Unit);
                 }
 
@@ -108,14 +108,14 @@ public sealed class SensorHistoryStore : IHostedService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "История: сбой приёма снимка");
+            _logger.LogWarning(ex, "History: snapshot accept failure");
         }
     }
 
     /// <summary>
-    /// Выдача истории из ring buffer. <paramref name="sensorIds"/>: null — все
-    /// известные сенсоры; иначе — пересечение с реестром (неизвестные id игнорируются,
-    /// ответ остаётся 200).
+    /// Serving history from the ring buffer. <paramref name="sensorIds"/>: null — all
+    /// known sensors; otherwise — intersection with the registry (unknown ids are ignored,
+    /// the response stays 200).
     /// </summary>
     public HistoryQueryResult Query(DateTimeOffset from, DateTimeOffset to, int intervalSeconds, IReadOnlyList<string>? sensorIds)
     {
@@ -148,11 +148,11 @@ public sealed class SensorHistoryStore : IHostedService
     }
 
     /// <summary>
-    /// Retention: удалить дневные файлы, целиком вышедшие из 24-часового окна
-    /// (остаются сегодняшняя и вчерашняя файлы — вчерашний нужен tail-загрузке),
-    /// и вытеснить из ring сенсоры, не встречавшиеся сутки. Метаданные сенсоров
-    /// сохраняются: серия может понадобиться для уже исчезнувшего из снимков датчика.
-    /// Вызывать под блокировкой стора; в тестах — в одиночку.
+    /// Retention: delete daily files that fell entirely out of the 24-hour window
+    /// (today's and yesterday's files remain — yesterday's is needed for tail loading),
+    /// and evict from the ring sensors not seen for a day. Sensor metadata
+    /// is kept: a series may be needed for a sensor already gone from snapshots.
+    /// Call under the store lock; in tests — on its own.
     /// </summary>
     public void SweepRetention(DateTimeOffset now)
     {
@@ -167,11 +167,11 @@ public sealed class SensorHistoryStore : IHostedService
             try
             {
                 File.Delete(file);
-                _logger.LogInformation("История: удалён устаревший файл {File}", file);
+                _logger.LogInformation("History: stale file deleted {File}", file);
             }
             catch (IOException ex)
             {
-                _logger.LogWarning(ex, "История: не удалось удалить {File}", file);
+                _logger.LogWarning(ex, "History: failed to delete {File}", file);
             }
         }
 
@@ -202,8 +202,8 @@ public sealed class SensorHistoryStore : IHostedService
             catch (OperationCanceledException) { }
         }
 
-        // Остановочный фляш: открытый бакет закрывается принудительно (иначе
-        // теряются данные за последние 10 секунд), очередь CSV сбрасывается.
+        // Stop flush: the open bucket is force-closed (otherwise the last 10 seconds
+        // of data are lost), the CSV queue is flushed.
         try
         {
             lock (_gate)
@@ -215,7 +215,7 @@ public sealed class SensorHistoryStore : IHostedService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "История: сбой остановочного фляша");
+            _logger.LogWarning(ex, "History: stop flush failure");
         }
     }
 
@@ -224,15 +224,15 @@ public sealed class SensorHistoryStore : IHostedService
         using var timer = new PeriodicTimer(LoopPeriod);
         while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
         {
-            // Сбой одного тика не убивает цикл: залоченный файл переживается,
-            // следующий такт продолжает (правило DOX службы).
+            // A single tick failure does not kill the loop: a locked file is survived,
+            // the next tick continues (service DOX rule).
             try
             {
                 Tick();
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "История: сбой такта фонового цикла");
+                _logger.LogWarning(ex, "History: background loop tick failure");
             }
         }
     }
@@ -243,8 +243,8 @@ public sealed class SensorHistoryStore : IHostedService
 
         lock (_gate)
         {
-            // Бакеты, не закрытые из-за отсутствия новых снимков (IPMI недоступен),
-            // закрываются здесь — иначе API их не увидит.
+            // Buckets not closed because there were no new snapshots (IPMI unavailable)
+            // are closed here — otherwise the API would not see them.
             HistoryBucket? bucket;
             while ((bucket = _aggregator.FlushClosed(now)) is not null)
                 Accept(bucket);
@@ -275,7 +275,7 @@ public sealed class SensorHistoryStore : IHostedService
         if (_pendingCsv.Count > PendingCsvLimit)
         {
             _pendingCsv.RemoveRange(0, _pendingCsv.Count - PendingCsvLimit);
-            _logger.LogWarning("История: очередь CSV переполнена, самые старые бакеты отброшены");
+            _logger.LogWarning("History: CSV queue overflowed, oldest buckets dropped");
         }
     }
 
@@ -291,8 +291,8 @@ public sealed class SensorHistoryStore : IHostedService
         }
         catch (IOException ex)
         {
-            // Очередь сохраняется: повтор на следующем тике.
-            _logger.LogWarning(ex, "История: журнал недоступен, бакеты останутся в очереди");
+            // The queue is kept: retry on the next tick.
+            _logger.LogWarning(ex, "History: log unavailable, buckets stay in the queue");
         }
     }
 
@@ -300,8 +300,8 @@ public sealed class SensorHistoryStore : IHostedService
     {
         var at = DateTimeOffset.FromUnixTimeMilliseconds(bucket.StartMs).ToLocalTime();
 
-        // Дата в имени пересчитывается на каждом бакете — файл не «залипает»
-        // на дате старта службы (иначе журнал молча рос бы неделями в одном файле).
+        // The date in the name is recomputed on every bucket — the file does not "stick"
+        // to the service start date (otherwise the log would silently grow for weeks in one file).
         var path = Path.Combine(HistoryDirectory, $"{FilePrefix}{at:yyyyMMdd}.csv");
 
         var isNew = !File.Exists(path);
@@ -324,9 +324,9 @@ public sealed class SensorHistoryStore : IHostedService
         var now = _timeProvider.GetUtcNow();
         var cutoffDate = now.AddDays(-1).Date;
 
-        // Хронологический порядок: вчерашний файл -> сегодняшний. Ring на 24 часа
-        // при загрузке двух дней штатно вытесняет старейшие бакеты; обратный порядок
-        // затёр бы сегодняшние данные вчерашними.
+        // Chronological order: yesterday's file -> today's. The 24-hour ring
+        // normally evicts the oldest buckets when two days are loaded; the reverse order
+        // would overwrite today's data with yesterday's.
         var files = System.IO.Directory.GetFiles(HistoryDirectory, $"{FilePrefix}*.csv")
             .Where(file => TryGetFileDate(file, out var date) && date >= cutoffDate)
             .OrderBy(file => Path.GetFileName(file), StringComparer.Ordinal)
@@ -345,14 +345,14 @@ public sealed class SensorHistoryStore : IHostedService
         }
         catch (IOException ex)
         {
-            _logger.LogWarning(ex, "История: не удалось прочитать {File}", path);
+            _logger.LogWarning(ex, "History: failed to read {File}", path);
             return;
         }
 
         foreach (var line in lines)
         {
-            // Битые и оборванные строки (краш во время дозаписи) пропускаются,
-            // а не роняют загрузку.
+            // Broken and truncated lines (crash during append) are skipped,
+            // they do not break loading.
             var parts = line.Split(';');
             if (parts.Length != 3 || parts[0] == "timestamp") continue;
 
@@ -371,8 +371,8 @@ public sealed class SensorHistoryStore : IHostedService
 
             var tsMs = at.ToUnixTimeMilliseconds();
 
-            // Монотонность: строки, старше последнего принятого таймстемпа сенсора,
-            // пропускаются — шаг системных часов назад не перемешает ring.
+            // Monotonicity: lines older than the sensor's last accepted timestamp
+            // are skipped — a system clock step back will not scramble the ring.
             if (ring.LastTsMs != 0 && tsMs <= ring.LastTsMs) continue;
 
             ring.Add(tsMs, value);
@@ -402,10 +402,10 @@ public sealed class SensorHistoryStore : IHostedService
     }
 
     /// <summary>
-    /// Точки ответа. Шаг 10 с — сырые бакеты; крупнее — unweighted-усреднение
-    /// по интервалам, выровненным по epoch. Среднее средних принято осознанно:
-    /// смещение на неравновесных бакетах пренебрежимо для вентиляционной
-    /// телеметрии, а слот ring остаётся 16 байт.
+    /// Response points. Step 10 s — raw buckets; larger — unweighted averaging
+    /// over intervals aligned to the epoch. Mean of means is a deliberate choice:
+    /// the bias on unbalanced buckets is negligible for fan
+    /// telemetry, and the ring slot stays 16 bytes.
     /// </summary>
     private static IReadOnlyList<double[]> Aggregate(IReadOnlyList<(long TsMs, double Value)> points, long stepMs)
     {

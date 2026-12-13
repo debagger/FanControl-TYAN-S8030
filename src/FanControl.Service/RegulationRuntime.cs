@@ -2,7 +2,7 @@ using FanControl.Core;
 
 namespace FanControl.Service;
 
-/// <summary>Снимок последнего такта регулирования для API и трея.</summary>
+/// <summary>Snapshot of the last regulation tick for the API and the tray.</summary>
 public sealed record RegulationSnapshot(
     IReadOnlyDictionary<int, FanDecision> Decisions,
     DateTimeOffset? LastTick,
@@ -13,9 +13,9 @@ public sealed record RegulationSnapshot(
 }
 
 /// <summary>
-/// Разделяемое состояние между циклом регулирования и HTTP-слоем.
-/// Цикл пишет, API читает; всё под одной блокировкой, потому что такт и запрос
-/// могут совпасть во времени.
+/// State shared between the regulation loop and the HTTP layer.
+/// The loop writes, the API reads; everything is under one lock, because a tick and a request
+/// can coincide in time.
 /// </summary>
 public sealed class RegulationRuntime
 {

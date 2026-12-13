@@ -1,8 +1,8 @@
 namespace FanControl.Service.Tests;
 
 /// <summary>
-/// Раскладка снимков по 10-секундным бакетам. Логика чистая, время приходит
-/// параметром — проверяется без часов, файлов и ожидания.
+/// Layout of snapshots into 10-second buckets. The logic is pure, time arrives
+/// as a parameter — checked without clocks, files, and waiting.
 /// </summary>
 public sealed class HistoryAggregatorTests
 {
@@ -16,7 +16,7 @@ public sealed class HistoryAggregatorTests
     {
         var aggregator = new HistoryAggregator();
 
-        // Момент не на границе бакета: якорем остаётся начало 10-секундного интервала.
+        // Moment not on a bucket boundary: the anchor stays the start of the 10-second interval.
         var closed = aggregator.Add(T0.AddSeconds(7), Snapshot(("a", 10)));
         Assert.Null(closed);
 
@@ -62,8 +62,8 @@ public sealed class HistoryAggregatorTests
     [Fact]
     public void FlushClosedClosesStaleBucketWithoutNewSamples()
     {
-        // Сценарий IPMI-down: новых снимков нет, но граница бакета прошла —
-        // бакет должен закрыться, иначе он невидим для API.
+        // IPMI-down scenario: no new snapshots, but the bucket boundary passed —
+        // the bucket must close, otherwise it is invisible to the API.
         var aggregator = new HistoryAggregator();
         aggregator.Add(T0, Snapshot(("a", 1)));
 
@@ -81,7 +81,7 @@ public sealed class HistoryAggregatorTests
         var aggregator = new HistoryAggregator();
         aggregator.Add(T0.AddSeconds(20), Snapshot(("a", 1)));
 
-        // Часы шагнули назад (NTP): снимок игнорируется, порядок не нарушается.
+        // Clock stepped back (NTP): snapshot ignored, order not broken.
         aggregator.Add(T0.AddSeconds(5), Snapshot(("a", 99)));
 
         var closed = aggregator.FlushClosed(T0.AddSeconds(40));
@@ -104,8 +104,8 @@ public sealed class HistoryAggregatorTests
     [Fact]
     public void SlowPeriodLeavesGapsInsteadOfEmptyBuckets()
     {
-        // periodSeconds = 60: снимок раз в минуту. Пустые 10-секундные бакеты
-        // не создаются — в истории остаются дыры, а не нулевые бакеты.
+        // periodSeconds = 60: a snapshot once a minute. Empty 10-second buckets
+        // are not created — history keeps holes, not zero buckets.
         var aggregator = new HistoryAggregator();
         aggregator.Add(T0, Snapshot(("a", 1)));
 
@@ -117,8 +117,8 @@ public sealed class HistoryAggregatorTests
     [Fact]
     public void PartialSnapshotOnlyAffectsMissingSensors()
     {
-        // Снимок из 1 из 2 сенсоров: отсутствующий сенсор в бакет не попадает —
-        // дыра только в его chronology, остальные ряды не страдают.
+        // Snapshot from 1 of 2 sensors: the missing sensor does not enter the bucket —
+        // the hole is only in its chronology, the other series are unaffected.
         var aggregator = new HistoryAggregator();
         aggregator.Add(T0, Snapshot(("a", 1), ("b", 2)));
         aggregator.Add(T0.AddSeconds(10), Snapshot(("a", 3)));

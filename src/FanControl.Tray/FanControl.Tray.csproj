@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyTitle>FanControl</AssemblyTitle>
-    <Product>FanControl для TYAN S8030</Product>
+    <Product>FanControl for TYAN S8030</Product>
   </PropertyGroup>
 
   <ItemGroup>

@@ -1,45 +1,45 @@
-# FanControl.Core — доменная модель
+# FanControl.Core — domain model
 
 ## Purpose
 
-Чистая логика без привязки к Windows: модели датчиков и регулятор одного вентилятора,
-который превращает температуры в скважность ШИМ.
+Pure logic with no Windows dependency: sensor models and a regulator for a single fan
+that turns temperatures into PWM duty.
 
 ## Ownership
 
-Владеет правилами расчёта уставки и типами, которыми обмениваются слои.
-Не владеет ни доступом к оборудованию, ни конфигурацией размещения.
+Owns the setpoint calculation rules and the types exchanged between layers.
+Does not own hardware access or placement configuration.
 
 ## Local Contracts
 
-- Запрещены ссылки на `System.Management`, `Microsoft.Win32` и любые Windows API.
-  Проект должен собираться и тестироваться на любой платформе.
-- Отсутствующие данные — это **не** «холодно». `NaN` и отсутствующий датчик означают
-  потерю контроля и ведут к 100 %, а не к минимальной скважности.
-- Целевая скважность вентилятора — **максимум по его источникам температуры**.
-  Усреднение запрещено: оно скрывает перегрев одного компонента.
-- Источник ниже своего порога не требует ничего. Выше порога цель растёт к 100 %:
-  при `BandC = 0` — сразу 100 % (ступенька), при `BandC > 0` — линейно от `MinPercent`
-  до 100 % на ширине полосы. Ступенька даёт предельный цикл, полоса — устойчивые
-  промежуточные обороты; выбор задаётся конфигом, по умолчанию ступенька.
-- Плавность обеспечивается **ограничением скорости**, а не сглаживанием цели:
-  подъём 1,7 %/с (полный ход за минуту), спад 0,85 %/с (за две минуты).
-  Спад медленнее, потому что телеметрия оборотов BMC отстаёт на 2–6 с.
-- `CriticalC` обязана быть выше каждого порога источника, иначе защита срабатывала бы
-  раньше обычного регулирования. При достижении `CriticalC` вентилятор уходит на 100 %
-  **немедленно, минуя ограничение скорости**.
-- Начальное состояние неизвестно, поэтому регулятор стартует со 100 % и спускается
-  медленно: сброс охлаждения скачком недопустим.
-- `IFanActuator` оперирует только `(канал, скважность)` и ничего не знает о том,
-  какой физический вентилятор висит на канале.
+- References to `System.Management`, `Microsoft.Win32`, and any Windows APIs are forbidden.
+  The project must build and test on any platform.
+- Missing data is **not** "cold". `NaN` and a missing sensor mean loss of control and lead
+  to 100 %, not to the minimum duty.
+- The fan's target duty is the **maximum over its temperature sources**.
+  Averaging is forbidden: it hides the overheating of a single component.
+- A source below its threshold requires nothing. Above the threshold the target grows toward 100 %:
+  with `BandC = 0` — immediately 100 % (a step), with `BandC > 0` — linearly from `MinPercent`
+  to 100 % over the band width. The step gives a limit cycle, the band gives stable
+  intermediate RPM; the choice is set by config, step by default.
+- Smoothness is ensured by **rate limiting**, not by smoothing the target:
+  rise 1.7 %/s (full travel in a minute), fall 0.85 %/s (in two minutes).
+  The fall is slower because BMC RPM telemetry lags by 2–6 s.
+- `CriticalC` must be above every source threshold, otherwise the protection would trigger
+  before normal regulation. On reaching `CriticalC` the fan goes to 100 %
+  **immediately, bypassing the rate limit**.
+- The initial state is unknown, so the regulator starts at 100 % and comes down
+  slowly: a sudden cooling drop is unacceptable.
+- `IFanActuator` operates only on `(channel, duty)` and knows nothing about
+  which physical fan is on the channel.
 
 ## Work Guidance
 
-- Любое новое правило расчёта закрывается тестом в `tests/FanControl.Core.Tests`.
-  Логика этого слоя детерминирована, поэтому проверяется без оборудования.
-- Публичные типы — `sealed`, неизменяемые где возможно; записи (`record`) для значений.
-- Валидация входных настроек — на границе (`FanSettings.Validate`), внутри расчёта
-  доверяем инвариантам.
+- Any new calculation rule is covered by a test in `tests/FanControl.Core.Tests`.
+  This layer's logic is deterministic, so it is verified without hardware.
+- Public types are `sealed`, immutable where possible; records for values.
+- Validation of input settings happens at the boundary (`FanSettings.Validate`); inside the calculation
+  we trust the invariants.
 
 ## Verification
 
@@ -48,8 +48,8 @@ dotnet test tests/FanControl.Core.Tests -c Release
 dotnet build src/FanControl.Core -c Release
 ```
 
-Ожидается: все тесты пройдены, сборка без предупреждений.
+Expected: all tests pass, build without warnings.
 
 ## Child DOX Index
 
-Нет дочерних документов.
+No child documents.

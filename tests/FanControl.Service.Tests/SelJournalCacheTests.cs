@@ -4,8 +4,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace FanControl.Service.Tests;
 
 /// <summary>
-/// Журнал SEL в памяти службы: первичное наполнение, дочитка новых записей,
-/// перечитывание при сбросе журнала, наблюдатели и устойчивость к сбоям транспорта.
+/// SEL journal in the service memory: primary fill, incremental reads of new records,
+/// re-read on journal reset, watchers, and resilience to transport failures.
 /// </summary>
 public sealed class SelJournalCacheTests
 {
@@ -43,7 +43,7 @@ public sealed class SelJournalCacheTests
         await WaitUntilAsync(() => cache.Snapshot().State == SelCacheState.Ready);
         Assert.Equal(5, cache.Snapshot().CachedCount);
 
-        // Журнал вырос на две записи: дочитать должны только их.
+        // Journal grew by two records: only them should be read incrementally.
         transport.Info = InfoResponse(7);
         transport.Entries.Enqueue(EntryResponse(6, 7, 1783495200));
         transport.Entries.Enqueue(EntryResponse(7, 0xFFFF, 1783495210));
@@ -51,7 +51,7 @@ public sealed class SelJournalCacheTests
         await WaitUntilAsync(() => cache.Snapshot().CachedCount == 7);
 
         Assert.Equal([1, 2, 3, 4, 5, 6, 7], cache.Slice(0, 100).Select(r => r.RecordId));
-        Assert.Equal(2, watcher.Batches.Count); // наполнение + одна дочитка
+        Assert.Equal(2, watcher.Batches.Count); // fill + one incremental read
         Assert.Equal(7, watcher.Batches.Sum(batch => batch.Count));
 
         await cache.StopAsync(CancellationToken.None);
@@ -67,7 +67,7 @@ public sealed class SelJournalCacheTests
         await cache.StartAsync(CancellationToken.None);
         await WaitUntilAsync(() => cache.Snapshot().State == SelCacheState.Ready);
 
-        // Журнал очищен и записан заново две записи с другими метками.
+        // Journal cleared and two records written again with different timestamps.
         transport.Info = InfoResponse(2);
         transport.Entries.Enqueue(EntryResponse(1, 2, 1796621573));
         transport.Entries.Enqueue(EntryResponse(2, 0xFFFF, 1796621574));
@@ -177,10 +177,10 @@ public sealed class SelJournalCacheTests
             await Task.Delay(20);
         }
 
-        Assert.True(condition(), "Состояние кэша не достигнуто за отведённое время");
+        Assert.True(condition(), "Cache state not reached within the allotted time");
     }
 
-    /// <summary>Транспорт-заглушка: ответ по команде; записи — из очереди.</summary>
+    /// <summary>Fake transport: response by command; records — from a queue.</summary>
     private sealed class FakeTransport : IIpmiTransport
     {
         public IpmiResponse Info = new(0x00, []);
@@ -213,6 +213,6 @@ public sealed class SelJournalCacheTests
     private sealed class ThrowingWatcher : ISelJournalWatcher
     {
         public void OnNewRecords(IReadOnlyList<SelRecord> records) =>
-            throw new InvalidOperationException("наблюдатель сломан");
+            throw new InvalidOperationException("watcher broken");
     }
 }

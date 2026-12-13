@@ -4,9 +4,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace FanControl.Service.Tests;
 
 /// <summary>
-/// Хранилище истории: ring buffer, реестр метаданных, CSV, tail-загрузка, retention.
-/// Временной каталог и подменные часы — как в SettingsStoreTests: реальный
-/// %ProgramData% не трогаем, сон и ожидание не используем.
+/// History store: ring buffer, metadata registry, CSV, tail loading, retention.
+/// Temporary directory and substituted clock — as in SettingsStoreTests: the real
+/// %ProgramData% is not touched, no sleeping or waiting.
 /// </summary>
 public sealed class SensorHistoryStoreTests : IDisposable
 {
@@ -32,7 +32,7 @@ public sealed class SensorHistoryStoreTests : IDisposable
         var store = CreateStore();
 
         store.Record(T0, [Reading("96.0.32", 45)]);
-        store.Record(T0.AddSeconds(10), [Reading("96.0.32", 47)]); // закрывает бакет T0
+        store.Record(T0.AddSeconds(10), [Reading("96.0.32", 47)]); // closes bucket T0
 
         var result = store.Query(T0.AddMinutes(-1), T0.AddMinutes(1), 10, sensorIds: null);
 
@@ -61,8 +61,8 @@ public sealed class SensorHistoryStoreTests : IDisposable
     [Fact]
     public void MetadataSurvivesSensorDisappearing()
     {
-        // Сенсор исчез из снимков, но API обязан уметь подписать его серию:
-        // метаданные живут в реестре стора, а не в текущем снимке.
+        // The sensor disappeared from snapshots, but the API must be able to label its series:
+        // metadata lives in the store registry, not in the current snapshot.
         var store = CreateStore();
 
         store.Record(T0, [Reading("96.0.32", 45), Reading("96.0.33", 30)]);
@@ -81,7 +81,7 @@ public sealed class SensorHistoryStoreTests : IDisposable
         var store = CreateStore();
 
         store.Record(T0.AddSeconds(3), [Reading("96.0.32", 45)]);
-        await store.StopAsync(CancellationToken.None); // закрытие открытого бакета + flush
+        await store.StopAsync(CancellationToken.None); // closing the open bucket + flush
 
         var file = Assert.Single(System.IO.Directory.GetFiles(store.HistoryDirectory, "sensor-*.csv"));
         var lines = File.ReadAllLines(file).Where(l => !l.StartsWith("timestamp", StringComparison.Ordinal)).ToList();
@@ -96,22 +96,22 @@ public sealed class SensorHistoryStoreTests : IDisposable
     {
         var store1 = CreateStore();
         store1.Record(T0, [Reading("96.0.32", 45)]);
-        store1.Record(T0.AddSeconds(10), [Reading("96.0.32", 46)]); // закрывает бакет T0
-        await store1.StopAsync(CancellationToken.None);               // фляш бакета T0+10
+        store1.Record(T0.AddSeconds(10), [Reading("96.0.32", 46)]); // closes bucket T0
+        await store1.StopAsync(CancellationToken.None);               // flush of bucket T0+10
 
-        // Новый экземпляр читает файлы с нуля — как после перезапуска службы.
+        // A new instance reads the files from scratch — as after a service restart.
         var store2 = CreateStore();
         await store2.StartAsync(CancellationToken.None);
 
-        // Метаданные серируются первым снимком (CSV имён не хранит): после этого
-        // точки, загруженные с диска, становятся доступны API.
+        // Metadata is serialized by the first snapshot (CSV stores no names): after this
+        // points loaded from disk become available to the API.
         store2.Record(T0.AddMinutes(5), [Reading("96.0.32", 50)]);
 
         var result = store2.Query(T0.AddMinutes(-1), T0.AddMinutes(10), 10, sensorIds: null);
 
         var series = Assert.Single(result.Series);
         var points = series.Points;
-        Assert.Equal(2, points.Count); // бакет T0+5 мин ещё не закрыт
+        Assert.Equal(2, points.Count); // bucket T0+5 min is not closed yet
         Assert.Equal(45, points[0][1], tolerance: 1e-9);
         Assert.Equal(46, points[1][1], tolerance: 1e-9);
 
@@ -122,20 +122,20 @@ public sealed class SensorHistoryStoreTests : IDisposable
     public async Task TailLoadSkipsBrokenLines()
     {
         var store = CreateStore();
-        // Имя файла — дата внутри окна retention относительно подменных часов.
+        // File name — a date inside the retention window relative to the substituted clock.
         File.WriteAllText(
             Path.Combine(store.HistoryDirectory, "sensor-20261206.csv"),
             string.Join('\n',
                 "timestamp;sensorId;value",
-                "2026-12-06T18:00:00+05:00;96.0.32;45", // корректная строка
-                "garbage",                              // пропустить
-                "2026-12-06T18:00:10+05:00;96.0.32",    // пропустить: колонок меньше
-                "2026-12-06T18:00:20+05:00;96.0.32;abc", // пропустить: значение не число
-                "2026-12-06T18:00:30"));                  // пропустить: нет смещения
+                "2026-12-06T18:00:00+05:00;96.0.32;45", // valid line
+                "garbage",                              // skip
+                "2026-12-06T18:00:10+05:00;96.0.32",    // skip: fewer columns
+                "2026-12-06T18:00:20+05:00;96.0.32;abc", // skip: value is not a number
+                "2026-12-06T18:00:30"));                  // skip: no offset
 
         await store.StartAsync(CancellationToken.None);
 
-        // Метаданные серируются первым снимком (CSV имён не хранит).
+        // Metadata is serialized by the first snapshot (CSV stores no names).
         store.Record(T0.AddMinutes(5), [Reading("96.0.32", 99)]);
 
         var result = store.Query(T0.AddMinutes(-1), T0.AddMinutes(1), 10, sensorIds: null);
@@ -149,8 +149,8 @@ public sealed class SensorHistoryStoreTests : IDisposable
     [Fact]
     public async Task TailLoadSkipsRowsOlderThanLastTimestamp()
     {
-        // Шаг системных часов назад: строка старше последнего принятого
-        // таймстемпа сенсора пропускается, ring не перемешивается.
+        // System clock step back: a line older than the sensor's last accepted
+        // timestamp is skipped, the ring is not scrambled.
         var store = CreateStore();
         File.WriteAllText(
             Path.Combine(store.HistoryDirectory, "sensor-20261206.csv"),
@@ -160,7 +160,7 @@ public sealed class SensorHistoryStoreTests : IDisposable
 
         await store.StartAsync(CancellationToken.None);
 
-        // Метаданные серируются первым снимком (CSV имён не хранит).
+        // Metadata is serialized by the first snapshot (CSV stores no names).
         store.Record(T0.AddMinutes(5), [Reading("96.0.32", 99)]);
 
         var result = store.Query(T0.AddMinutes(-1), T0.AddMinutes(1), 10, sensorIds: null);
@@ -178,10 +178,10 @@ public sealed class SensorHistoryStoreTests : IDisposable
         foreach (var name in new[] { "sensor-20261204.csv", "sensor-20261205.csv", "sensor-20261206.csv" })
             File.WriteAllText(Path.Combine(store.HistoryDirectory, name), "x");
 
-        store.SweepRetention(T0); // cutoff-дата: 2026-12-05
+        store.SweepRetention(T0); // cutoff date: 2026-12-05
 
         Assert.False(File.Exists(Path.Combine(store.HistoryDirectory, "sensor-20261204.csv")));
-        Assert.True(File.Exists(Path.Combine(store.HistoryDirectory, "sensor-20261205.csv"))); // вчерашний нужен tail-загрузке
+        Assert.True(File.Exists(Path.Combine(store.HistoryDirectory, "sensor-20261205.csv"))); // yesterday's is needed for tail loading
         Assert.True(File.Exists(Path.Combine(store.HistoryDirectory, "sensor-20261206.csv")));
     }
 
@@ -191,13 +191,13 @@ public sealed class SensorHistoryStoreTests : IDisposable
         var store = CreateStore();
 
         store.Record(T0, [Reading("96.0.32", 45)]);
-        store.Record(T0.AddSeconds(10), [Reading("96.0.33", 30)]); // закрывает бакет T0 сенсора 96.0.32
+        store.Record(T0.AddSeconds(10), [Reading("96.0.33", 30)]); // closes bucket T0 for sensor 96.0.32
 
-        store.SweepRetention(T0.AddHours(25)); // 96.0.32 не встречался сутки
+        store.SweepRetention(T0.AddHours(25)); // 96.0.32 was not seen for a day
 
         var result = store.Query(T0.AddMinutes(-1), T0.AddMinutes(1), 10, sensorIds: null);
 
-        // Метаданные сохраняются (API подписывает серию), ring-данные вытеснены.
+        // Metadata is kept (the API labels the series), ring data evicted.
         Assert.Contains(result.Sensors, s => s.Id == "96.0.32");
         var series = Assert.Single(result.Series, s => s.Id == "96.0.32");
         Assert.Empty(series.Points);
@@ -225,11 +225,11 @@ public sealed class SensorHistoryStoreTests : IDisposable
         var store = CreateStore();
 
         store.Record(T0, [Reading("96.0.32", 40)]);
-        store.Record(T0.AddSeconds(5), [Reading("96.0.32", 50)]);  // тот же бакет: среднее 45
-        store.Record(T0.AddSeconds(10), [Reading("96.0.32", 60)]); // закрывает бакет T0
-        store.Record(T0.AddSeconds(20), [Reading("96.0.32", 70)]); // закрывает бакет T0+10
+        store.Record(T0.AddSeconds(5), [Reading("96.0.32", 50)]);  // same bucket: average 45
+        store.Record(T0.AddSeconds(10), [Reading("96.0.32", 60)]); // closes bucket T0
+        store.Record(T0.AddSeconds(20), [Reading("96.0.32", 70)]); // closes bucket T0+10
 
-        // Интервал 30 с: оба бакета попадают в одну группу — среднее (45 + 60) / 2.
+        // Interval 30 s: both buckets fall into one group — average (45 + 60) / 2.
         var result = store.Query(T0.AddMinutes(-1), T0.AddMinutes(1), 30, sensorIds: null);
 
         var series = Assert.Single(result.Series);

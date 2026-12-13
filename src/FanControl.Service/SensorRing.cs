@@ -1,21 +1,21 @@
 namespace FanControl.Service;
 
 /// <summary>
-/// Кольцевой буфер бакетов одного сенсора: 24 часа по 10 секунд (8640 слотов,
-/// 16 байт на слот — без строк на точку). При переполнении вытесняется старейший
-/// бакет, поэтому загрузка двух дневных файлов при старте оставляет ровно
-/// последние 24 часа.
+/// Ring buffer of one sensor's buckets: 24 hours at 10 seconds (8640 slots,
+/// 16 bytes per slot — no strings per point). On overflow the oldest
+/// bucket is evicted, so loading two daily files at startup leaves exactly
+/// the last 24 hours.
 /// </summary>
 public sealed class SensorRing
 {
-    /// <summary>24 ч / 10 с.</summary>
+    /// <summary>24 h / 10 s.</summary>
     public const int Capacity = 24 * 60 * 60 / HistoryAggregator.BucketSeconds;
 
     private readonly (long TsMs, double Value)[] _slots = new (long, double)[Capacity];
-    private int _head; // индекс следующей записи; при заполненном буфере указывает на старейший
+    private int _head; // index of the next write; when the buffer is full it points at the oldest
     private int _count;
 
-    /// <summary>Таймстемп последнего принятого бакета (0 — буфер пуст).</summary>
+    /// <summary>Timestamp of the last accepted bucket (0 — buffer empty).</summary>
     public long LastTsMs => _count == 0 ? 0 : _slots[(_head - 1 + Capacity) % Capacity].TsMs;
 
     public void Add(long tsMs, double value)
@@ -25,7 +25,7 @@ public sealed class SensorRing
         if (_count < Capacity) _count++;
     }
 
-    /// <summary>Точки в хронологическом порядке (старые -> новые) в диапазоне [fromMs, toMs].</summary>
+    /// <summary>Points in chronological order (old -> new) within [fromMs, toMs].</summary>
     public List<(long TsMs, double Value)> Range(long fromMs, long toMs)
     {
         var result = new List<(long, double)>();

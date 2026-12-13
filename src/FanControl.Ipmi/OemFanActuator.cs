@@ -32,10 +32,10 @@ public sealed class OemFanActuator(IIpmiTransport transport) : IFanActuator
     public FanWriteResult SetDuty(int channel, int dutyPercent)
     {
         if (channel is < 0 or > HighestChannel)
-            throw new ArgumentOutOfRangeException(nameof(channel), channel, $"Допустимые каналы: 0..{HighestChannel}");
+            throw new ArgumentOutOfRangeException(nameof(channel), channel, $"Allowed channels: 0..{HighestChannel}");
 
         if (dutyPercent is < 0 or > 100)
-            throw new ArgumentOutOfRangeException(nameof(dutyPercent), dutyPercent, "Скважность должна быть 0..100");
+            throw new ArgumentOutOfRangeException(nameof(dutyPercent), dutyPercent, "Duty must be 0..100");
 
         var payload = new byte[6];
         Magic.CopyTo(payload, 0);

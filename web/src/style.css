@@ -1,4 +1,4 @@
-/* FanControl — оформление интерфейса */
+/* FanControl — interface styling */
 
 :root {
   --bg: #0a0c0f;
@@ -35,7 +35,7 @@ body {
   font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
-  /* Дашборд под FullHD: прокручивается только содержимое панелей, не страница. */
+  /* FullHD dashboard: only panel content scrolls, not the page. */
   overflow: hidden;
 }
 
@@ -56,7 +56,7 @@ body {
   max-width: 46ch;
 }
 
-/* ---------- каркас ---------- */
+/* ---------- frame ---------- */
 
 .app {
   height: 100vh;
@@ -162,7 +162,18 @@ body {
   color: var(--muted);
 }
 
-/* ---------- экраны ---------- */
+.lang-select {
+  appearance: none;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-size: 11px;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+
+/* ---------- screens ---------- */
 
 .view {
   min-height: 0;
@@ -250,7 +261,7 @@ body {
   text-overflow: ellipsis;
 }
 
-/* ---------- панели ---------- */
+/* ---------- panels ---------- */
 
 .layout {
   display: grid;
@@ -327,7 +338,7 @@ body {
   height: 100% !important;
 }
 
-/* Кнопка возврата к «сейчас»: появляется, только когда окно отведено от текущего момента. */
+/* Back-to-now button: appears only when the window has been moved away from the present moment. */
 .chart-now {
   position: absolute;
   top: 10px;
@@ -347,7 +358,7 @@ body {
   border-color: #3a4552;
 }
 
-/* Вкладка «События»: журнал SEL. */
+/* "Events" tab: SEL journal. */
 .view-sel {
   grid-template-rows: auto minmax(0, 1fr);
   gap: 10px;
@@ -477,7 +488,7 @@ body {
   border-radius: 1px;
 }
 
-/* ---------- схема регулирования ---------- */
+/* ---------- regulation diagram ---------- */
 
 .loop-list {
   display: grid;
@@ -554,7 +565,7 @@ body {
   color: #8ff0b5;
 }
 
-/* шкала температур: своя на каждый датчик, подписи границ — одни на контур */
+/* temperature scale: one per sensor, bound labels — one set per loop */
 .gauge {
   position: relative;
   height: 14px;
@@ -604,7 +615,7 @@ body {
   box-shadow: 0 0 0 2px rgba(239, 83, 80, 0.25);
 }
 
-/* домен шкал контура общий, поэтому границы подписаны один раз под списком */
+/* the loop's scales share one domain, so the bounds are labeled once under the list */
 .gauge-axis {
   display: flex;
   justify-content: space-between;
@@ -614,7 +625,7 @@ body {
   color: rgba(255, 255, 255, 0.28);
 }
 
-/* полоса скважности */
+/* duty bar */
 .duty {
   position: relative;
   height: 7px;
@@ -645,7 +656,7 @@ body {
   background: rgba(255, 255, 255, 0.65);
 }
 
-/* регулируемые параметры: строка датчика и его личная шкала под ней */
+/* regulated parameters: a sensor line and its personal scale below */
 .loop-sources {
   display: grid;
   gap: 4px;
@@ -703,7 +714,7 @@ body {
   color: rgba(255, 255, 255, 0.35);
 }
 
-/* параметры контура одной строкой */
+/* loop parameters in one line */
 .loop-stats {
   display: flex;
   flex-wrap: wrap;
@@ -716,7 +727,7 @@ body {
   font-style: normal;
   color: rgba(255, 255, 255, 0.32);
 }
-/* ---------- вентиляторы ---------- */
+/* ---------- fans ---------- */
 
 .panel-fans {
   flex: 0 0 auto;
@@ -785,7 +796,7 @@ body {
   color: var(--text-dim);
 }
 
-/* ---------- элементы управления ---------- */
+/* ---------- controls ---------- */
 
 .chip {
   display: inline-flex;
@@ -897,7 +908,7 @@ body {
   color: var(--warn);
 }
 
-/* ---------- списки датчиков ---------- */
+/* ---------- sensor lists ---------- */
 
 .sensor-grid {
   flex: 1 1 auto;
@@ -971,7 +982,7 @@ body {
   background: transparent;
 }
 
-/* ---------- уведомление ---------- */
+/* ---------- notification ---------- */
 
 .toast {
   position: fixed;
@@ -999,7 +1010,7 @@ body {
   transform: translateY(6px);
 }
 
-/* ---------- редактор настроек ---------- */
+/* ---------- settings editor ---------- */
 
 .field {
   display: grid;
@@ -1117,7 +1128,7 @@ select.input {
   font-size: 12px;
 }
 
-/* ---------- диалог настроек и переключатели ---------- */
+/* ---------- settings dialog and switches ---------- */
 
 .modal-overlay {
   position: fixed;
@@ -1292,7 +1303,7 @@ select.input {
   cursor: default;
 }
 
-/* обороты и скважность — равноправные показатели в заголовке */
+/* rpm and duty are equal indicators in the header */
 .loop-rpm {
   font-size: 15px;
   font-weight: 600;
@@ -1314,7 +1325,7 @@ select.input {
   line-height: 1;
   color: rgba(255, 255, 255, 0.22);
 }
-/* регулируемые параметры: теплее — выше порога, спокойнее — ниже */
+/* regulated parameters: hotter means above the threshold, calmer means below */
 .loop-source.src-over .loop-source-value {
   color: #e9b872;
   font-weight: 600;

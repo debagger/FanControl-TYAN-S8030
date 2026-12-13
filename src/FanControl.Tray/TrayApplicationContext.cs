@@ -16,7 +16,7 @@ namespace FanControl.Tray;
 internal sealed class TrayApplicationContext : ApplicationContext
 {
     private const string ServiceName = "FanControlService";
-    private const string ServiceDisplayName = "FanControl - управление вентиляторами";
+    private const string ServiceDisplayName = "FanControl - fan control";
     private const string BaseUrl = "http://127.0.0.1:5080";
     private const int PollIntervalMs = 4000;
 
@@ -32,22 +32,22 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _timer;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(3) };
 
-    private string _summary = "служба не отвечает";
+    private string _summary = "service is not responding";
     private bool _serviceReachable;
     private ServiceControllerStatus? _serviceStatus;
 
     public TrayApplicationContext()
     {
-        _statusItem = new ToolStripMenuItem("Служба: проверка…") { Enabled = false };
-        _openItem = new ToolStripMenuItem("Открыть интерфейс", null, (_, _) => OpenUi())
+        _statusItem = new ToolStripMenuItem("Service: checking…") { Enabled = false };
+        _openItem = new ToolStripMenuItem("Open interface", null, (_, _) => OpenUi())
         {
             Font = new Font(SystemFonts.MenuFont ?? SystemFonts.DefaultFont, FontStyle.Bold),
         };
-        _startItem = new ToolStripMenuItem("Запустить службу", null, (_, _) => RunElevated("sc.exe", $"start \"{ServiceName}\""));
-        _stopItem = new ToolStripMenuItem("Остановить службу", null, (_, _) => RunElevated("sc.exe", $"stop \"{ServiceName}\""));
-        _installItem = new ToolStripMenuItem("Установить службу…", null, (_, _) => InstallService());
-        _uninstallItem = new ToolStripMenuItem("Удалить службу…", null, (_, _) => UninstallService());
-        var exitItem = new ToolStripMenuItem("Выход", null, (_, _) => ExitThread());
+        _startItem = new ToolStripMenuItem("Start service", null, (_, _) => RunElevated("sc.exe", $"start \"{ServiceName}\""));
+        _stopItem = new ToolStripMenuItem("Stop service", null, (_, _) => RunElevated("sc.exe", $"stop \"{ServiceName}\""));
+        _installItem = new ToolStripMenuItem("Install service…", null, (_, _) => InstallService());
+        _uninstallItem = new ToolStripMenuItem("Uninstall service…", null, (_, _) => UninstallService());
+        var exitItem = new ToolStripMenuItem("Exit", null, (_, _) => ExitThread());
 
         var menu = new ContextMenuStrip();
         menu.Items.AddRange(
@@ -97,8 +97,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         catch (Exception ex)
         {
             // A tray applet must never surface an unhandled exception dialog.
-            _summary = "ошибка опроса";
-            UpdateVisuals($"ошибка: {ex.Message}");
+            _summary = "poll error";
+            UpdateVisuals($"error: {ex.Message}");
         }
     }
 
@@ -117,7 +117,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
             _serviceReachable = true;
             _summary = tctl is null && cpuFan is null
-                ? "служба работает"
+                ? "service is running"
                 : $"CPU {tctl?.Value:0.0}°C · {cpuFan?.Value:0} RPM";
 
             UpdateVisuals(_summary);
@@ -125,7 +125,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             _serviceReachable = false;
-            _summary = "служба не отвечает";
+            _summary = "service is not responding";
             UpdateVisuals(_summary);
         }
     }
@@ -145,8 +145,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var running = _serviceStatus is ServiceControllerStatus.Running;
 
         _statusItem.Text = installed
-            ? $"Служба: {Describe(_serviceStatus!.Value)} · {_summary}"
-            : $"Служба не установлена · {_summary}";
+            ? $"Service: {Describe(_serviceStatus!.Value)} · {_summary}"
+            : $"Service not installed · {_summary}";
 
         _startItem.Enabled = installed && !running;
         _stopItem.Enabled = installed && running;
@@ -157,11 +157,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private static string Describe(ServiceControllerStatus status) => status switch
     {
-        ServiceControllerStatus.Running => "работает",
-        ServiceControllerStatus.Stopped => "остановлена",
-        ServiceControllerStatus.StartPending => "запускается",
-        ServiceControllerStatus.StopPending => "останавливается",
-        ServiceControllerStatus.Paused => "приостановлена",
+        ServiceControllerStatus.Running => "running",
+        ServiceControllerStatus.Stopped => "stopped",
+        ServiceControllerStatus.StartPending => "starting",
+        ServiceControllerStatus.StopPending => "stopping",
+        ServiceControllerStatus.Paused => "paused",
         _ => status.ToString(),
     };
 
@@ -199,7 +199,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (exe is null) return;
 
         RunElevated("sc.exe", $"create \"{ServiceName}\" binPath= \"{exe}\" start= auto DisplayName= \"{ServiceDisplayName}\"");
-        RunElevated("sc.exe", $"description \"{ServiceName}\" \"Адаптивное управление вентиляторами TYAN S8030\"");
+        RunElevated("sc.exe", $"description \"{ServiceName}\" \"Adaptive fan control for TYAN S8030\"");
     }
 
     private void UninstallService()

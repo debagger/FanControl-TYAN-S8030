@@ -4,13 +4,13 @@ using FanControl.Ipmi;
 namespace FanControl.Service.Tests;
 
 /// <summary>
-/// Журнал событий BMC (SEL): разбор записей, декодирование и обход журнала.
-/// Тестовые примеры — реальные записи с живой платы (выгрузка зондов
-/// tools/sel-probe-output.txt), включая эпоху неустановленных часов BMC.
+/// BMC event log (SEL): record parsing, decoding, and journal traversal.
+/// Test samples are real records from the live board (probe dump
+/// tools/sel-probe-output.txt), including the era of unset BMC clocks.
 /// </summary>
 public sealed class SelTests
 {
-    /// <summary>Собирает 16-байтную запись системного события по полям (разметка — проверенная).</summary>
+    /// <summary>Builds a 16-byte system event record from fields (layout — verified).</summary>
     private static byte[] RecordBytes(
         ushort recordId,
         uint timestampSeconds,
@@ -27,24 +27,24 @@ public sealed class SelTests
         0x20, 0x00, 0x04, sensorType, sensorNumber, directionType, data1, data2, data3,
     ];
 
-    // Реальные записи журнала (замер 2026-12-07):
-    // №1 SEL_Status 2026-07-08 07:18:08, данные 02 FF FF (AIDA: «SEL Disabled»)
+    // Real journal records (measured 2026-12-07):
+    // #1 SEL_Status 2026-07-08 07:18:08, data 02 FF FF (AIDA: "SEL Disabled")
     private static readonly SelRecord RealSelStatus = SelRecord.Parse(
         RecordBytes(0x0001, 1783495088, 0x10, 0xD1, 0x6F, 0x02), 0);
 
-    // №2 ACPI_Power_State, данные 05 FF FF (AIDA: «S0/G2 soft-off»)
+    // #2 ACPI_Power_State, data 05 FF FF (AIDA: "S0/G2 soft-off")
     private static readonly SelRecord RealAcpi = SelRecord.Parse(
         RecordBytes(0x0002, 1783495104, 0x22, 0xD3, 0x6F, 0x05), 0);
 
-    // №3 Pwr_Unit_Status, эпоха 2000 года, снятие (бит 7 байта направления = 1), данные 04 FF FF
+    // #3 Pwr_Unit_Status, year 2000 epoch, deassertion (bit 7 of direction byte = 1), data 04 FF FF
     private static readonly SelRecord RealPwrUnitDeassertion = SelRecord.Parse(
         RecordBytes(0x0003, 946684824, 0x09, 0xD8, 0xEF, 0x04), 0);
 
-    // №8 Button_Status, данные 00 FF FF
+    // #8 Button_Status, data 00 FF FF
     private static readonly SelRecord RealButton = SelRecord.Parse(
         RecordBytes(0x0008, 946684834, 0x14, 0xD4, 0x6F, 0x00), 0);
 
-    // Последняя запись журнала: аналоговый сенсор (тип 0x01, номер 0x32 — MB_Air_Inlet по SDR)
+    // Last journal record: analog sensor (type 0x01, number 0x32 — MB_Air_Inlet per SDR)
     private static readonly SelRecord RealAnalog = SelRecord.Parse(
         RecordBytes(0x078C, 1796621573, 0x01, 0x32, 0x81, 0x59, 0x31, 0x32), 0);
 
@@ -78,32 +78,32 @@ public sealed class SelTests
     [Fact]
     public void AnalogSensorFallsBackToTypeNameAndNumber()
     {
-        // Аналоговые сенсоры (вентиляторы, температуры) в таблицу event-only не входят.
+        // Analog sensors (fans, temperatures) are not in the event-only table.
         Assert.Equal("Temperature 0x32", SelEventDecoder.SensorName(RealAnalog));
     }
 
     [Fact]
     public void DescribesKnownEvents()
     {
-        Assert.Equal("журналирование событий отключено", SelEventDecoder.EventDescription(RealSelStatus));
-        Assert.Equal("выключенное состояние S4/S5 (soft-off)", SelEventDecoder.EventDescription(RealAcpi));
-        Assert.Equal("кнопка питания нажата", SelEventDecoder.EventDescription(RealButton));
+        Assert.Equal("event logging disabled", SelEventDecoder.EventDescription(RealSelStatus));
+        Assert.Equal("off state S4/S5 (soft-off)", SelEventDecoder.EventDescription(RealAcpi));
+        Assert.Equal("power button pressed", SelEventDecoder.EventDescription(RealButton));
     }
 
     [Fact]
     public void ThresholdEventsDecodeOffsetAndState()
     {
-        // Запись №1932 (MB_Air_Inlet): смещение 09h — верхний критический порог,
-        // снятие; в отчёте AIDA64 эта пара показана как «Hi Crit Thresh» /
-        // «HiC Thresh OK now»; байты данных 2–3 (31 32 = 49–50 °C) совпадают
-        // с показаниями у порога 50 °C.
-        Assert.Equal("верхний критический порог — снят", SelEventDecoder.EventDescription(RealAnalog));
+        // Record #1932 (MB_Air_Inlet): offset 09h — upper critical threshold,
+        // deassertion; in the AIDA64 report this pair is shown as "Hi Crit Thresh" /
+        // "HiC Thresh OK now"; data bytes 2–3 (31 32 = 49–50 °C) match
+        // the readings at the 50 °C threshold.
+        Assert.Equal("upper critical threshold — cleared", SelEventDecoder.EventDescription(RealAnalog));
 
         var asserted = SelRecord.Parse(RecordBytes(0x078B, 1796621570, 0x01, 0x32, 0x01, 0x59), 0);
-        Assert.Equal("верхний критический порог — сработал", SelEventDecoder.EventDescription(asserted));
+        Assert.Equal("upper critical threshold — triggered", SelEventDecoder.EventDescription(asserted));
 
         var unknownOffset = SelRecord.Parse(RecordBytes(0x078A, 1796621560, 0x01, 0x32, 0x01, 0x0E), 0);
-        Assert.Equal("пороговое событие 0x0E — сработал", SelEventDecoder.EventDescription(unknownOffset));
+        Assert.Equal("threshold event 0x0E — triggered", SelEventDecoder.EventDescription(unknownOffset));
     }
 
     [Fact]
@@ -120,10 +120,10 @@ public sealed class SelTests
         var reading = Reading("P0_UMC1_CH_B0(1.0.17)", 0x32);
         Assert.Equal("P0 UMC1 CH B0", SelEventDecoder.SensorName(RealAnalog, reading));
 
-        // Снимка нет — запасной вид по типу и номеру.
+        // No snapshot — fallback form by type and number.
         Assert.Equal("Temperature 0x32", SelEventDecoder.SensorName(RealAnalog));
 
-        // Event-only сенсоров в снимке нет; встроенное имя сохраняется.
+        // The event-only sensor is absent from the snapshot; the built-in name is kept.
         Assert.Equal("Button_Status",
             SelEventDecoder.SensorName(RealButton, Reading("Button_Status(3.0.212)", 0xD4)));
     }
@@ -132,20 +132,20 @@ public sealed class SelTests
     public void ThresholdDescriptionCarriesThresholdValue()
     {
         var hot = Reading("MB_Air_Inlet(2.0.50)", 0x32, criticalHigh: 50);
-        Assert.Equal("верхний критический порог (50 °C) — снят",
+        Assert.Equal("upper critical threshold (50 °C) — cleared",
             SelEventDecoder.EventDescription(RealAnalog, hot));
 
         var asserted = SelRecord.Parse(RecordBytes(0x078B, 1796621570, 0x01, 0x32, 0x01, 0x59), 0);
-        Assert.Equal("верхний критический порог (50 °C) — сработал",
+        Assert.Equal("upper critical threshold (50 °C) — triggered",
             SelEventDecoder.EventDescription(asserted, hot));
 
         var low = SelRecord.Parse(RecordBytes(0x078A, 1796621560, 0x01, 0x32, 0x01, 0x02), 0);
         var cold = Reading("DIMM_MOSFET_1(2.0.33)", 0x32, criticalLow: 10);
-        Assert.Equal("нижний критический порог (10 °C) — сработал",
+        Assert.Equal("lower critical threshold (10 °C) — triggered",
             SelEventDecoder.EventDescription(low, cold));
 
-        // Порога нет в снимке — текст без значения.
-        Assert.Equal("верхний критический порог — снят",
+        // The threshold is absent from the snapshot — text without a value.
+        Assert.Equal("upper critical threshold — cleared",
             SelEventDecoder.EventDescription(RealAnalog, Reading("MB_Air_Inlet(2.0.50)", 0x32)));
     }
 
@@ -166,8 +166,8 @@ public sealed class SelTests
     [Fact]
     public void SourceNameMapsGenerator()
     {
-        // 0x20 — адрес BMC (сверен с Get Device ID); прочие генераторы —
-        // шестнадцатеричным видом, как в отчёте AIDA64 («0041»).
+        // 0x20 — the BMC address (cross-checked with Get Device ID); other generators —
+        // in hexadecimal form, as in the AIDA64 report ("0041").
         Assert.Equal("BMC", SelEventDecoder.SourceName(0x20));
         Assert.Equal("0041", SelEventDecoder.SourceName(0x41));
     }
@@ -179,19 +179,19 @@ public sealed class SelTests
         Assert.Equal("OS Critical Stop", SelEventDecoder.SensorTypeName(0x20));
 
         var boot = SelRecord.Parse(RecordBytes(0x018E, 1796313922, 0x1F, 0x01, 0x6F, 0x01), 0);
-        Assert.Equal("загрузка завершена (C:)", SelEventDecoder.EventDescription(boot));
+        Assert.Equal("boot completed (C:)", SelEventDecoder.EventDescription(boot));
     }
 
     [Fact]
     public void NonSystemRecordFallsBackToRaw()
     {
-        // Записи OEM-типов (не 0x02) имеют OEM-разметку: стандартный разбор неприменим.
+        // OEM-type records (not 0x02) have an OEM layout: the standard parse does not apply.
         var bytes = RecordBytes(0x0190, 1796314223, 0x12, 0x02, 0x6F, 0x03);
         bytes[2] = 0xC0;
         var oem = SelRecord.Parse(bytes, 0);
 
-        Assert.StartsWith("OEM-запись", SelEventDecoder.SensorName(oem));
-        Assert.Equal("событие 03 FF FF", SelEventDecoder.EventDescription(oem));
+        Assert.StartsWith("OEM record", SelEventDecoder.SensorName(oem));
+        Assert.Equal("event 03 FF FF", SelEventDecoder.EventDescription(oem));
     }
 
     [Fact]
@@ -199,21 +199,21 @@ public sealed class SelTests
     {
         var released = SelRecord.Parse(RecordBytes(0x0009, 946684834, 0x14, 0xD4, 0xEF, 0x00), 0);
         Assert.True(released.IsDeassertion);
-        Assert.Equal("кнопка питания отпущена", SelEventDecoder.EventDescription(released));
+        Assert.Equal("power button released", SelEventDecoder.EventDescription(released));
     }
 
     [Fact]
     public void UnknownSensorFallsBackToRawEventData()
     {
         var unknown = SelRecord.Parse(RecordBytes(0x000A, 1783495104, 0x22, 0xD3, 0x6F, 0x77), 0);
-        Assert.Equal("событие 77 FF FF", SelEventDecoder.EventDescription(unknown));
+        Assert.Equal("event 77 FF FF", SelEventDecoder.EventDescription(unknown));
     }
 
     [Fact]
     public void TimestampsAreFormattedAsUtcWallClockWithoutShift()
     {
-        // Часы BMC хранят локальное настенное время как эпоху UTC: форматируем как UTC
-        // без арифметической поправки — прибавление смещения сдвинуло бы метки на 5 часов.
+        // The BMC clock stores local wall-clock time as a UTC epoch: format as UTC
+        // without arithmetic correction — adding an offset would shift labels by 5 hours.
         Assert.Equal("2026-12-07 05:32:53", SelEventDecoder.FormatTimestamp(1796621573));
         Assert.Equal("2000-01-01 00:00:24", SelEventDecoder.FormatTimestamp(946684824));
     }
@@ -233,13 +233,13 @@ public sealed class SelTests
         Assert.Equal("System ACPI Power State", SelEventDecoder.SensorTypeName(0x22));
         Assert.Equal("Button/Switch", SelEventDecoder.SensorTypeName(0x14));
         Assert.Equal("Power Unit", SelEventDecoder.SensorTypeName(0x09));
-        Assert.Equal("тип 0xFF", SelEventDecoder.SensorTypeName(0xFF));
+        Assert.Equal("type 0xFF", SelEventDecoder.SensorTypeName(0xFF));
     }
 
     [Fact]
     public void GetSelInfoParsesLivePayload()
     {
-        // Точный ответ Get SEL Info с живой платы (замер 2026-12-07).
+        // Exact Get SEL Info response from the live board (measured 2026-12-07).
         var response = new IpmiResponse(0x00, [0x51, 0x8C, 0x07, 0x06, 0x78, 0x05, 0x45, 0x16, 0x6B, 0xB0, 0xF9, 0x4D, 0x6A, 0x0F]);
 
         var info = SelInfo.Parse(response);
@@ -265,7 +265,7 @@ public sealed class SelTests
     public void ReadRecordsWalksChainAndStopsAtEnd()
     {
         var transport = new FakeTransport();
-        // Запись №1, следующая — №2; запись №2, следующая — конец журнала.
+        // Record #1, next — #2; record #2, next — end of journal.
         transport.EnqueueRecord(0x0001, 0x0002, 1783495088, 0x10, 0xD1, 0x6F, 0x02);
         transport.EnqueueRecord(0x0002, IpmiSelReader.LastRecordId, 1783495104, 0x22, 0xD3, 0x6F, 0x05);
 
@@ -278,7 +278,7 @@ public sealed class SelTests
         Assert.Equal((ushort)1, result.Records[0].RecordId);
         Assert.Equal((ushort)2, result.Records[1].RecordId);
 
-        // Проверенная разметка запроса: бронь(2)=0000 + ID записи(2) + смещение(1)=0 + количество(1)=FF.
+        // Verified request layout: reservation(2)=0000 + record ID(2) + offset(1)=0 + count(1)=FF.
         Assert.Equal([0x00, 0x00, 0x00, 0x00, 0x00, 0xFF], transport.Requests[0]);
         Assert.Equal([0x00, 0x00, 0x02, 0x00, 0x00, 0xFF], transport.Requests[1]);
     }
@@ -297,7 +297,7 @@ public sealed class SelTests
         Assert.True(result.IsSuccess);
         Assert.False(result.AtEnd);
         Assert.Equal(2, result.Records.Count);
-        Assert.Equal((ushort)3, result.NextRecordId); // продолжение — с третьей записи
+        Assert.Equal((ushort)3, result.NextRecordId); // continuation starts at record three
     }
 
     [Fact]
@@ -314,7 +314,7 @@ public sealed class SelTests
         Assert.Equal((byte)0xC9, result.CompletionCode);
     }
 
-    /// <summary>Транспорт-заглушка: заранее положенные ответы и журнал запросов.</summary>
+    /// <summary>Fake transport: pre-loaded responses and a request journal.</summary>
     private sealed class FakeTransport : IIpmiTransport
     {
         private readonly Queue<IpmiResponse> _responses = new();
@@ -324,7 +324,7 @@ public sealed class SelTests
         public void Enqueue(IpmiResponse response) => _responses.Enqueue(response);
 
         /// <summary>
-        /// Кладёт ответ Get SEL Entry: ID следующей записи (2 байта) + 16 байт записи.
+        /// Queues a Get SEL Entry response: next-record ID (2 bytes) + 16 record bytes.
         /// </summary>
         public void EnqueueRecord(ushort recordId, ushort nextRecordId, uint timestampSeconds, byte sensorType, byte sensorNumber, byte directionType, byte data1)
         {

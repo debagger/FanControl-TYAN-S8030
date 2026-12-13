@@ -69,7 +69,7 @@ export interface FanConfigDto {
 export interface SettingsDto {
   periodSeconds: number
   fans: FanConfigDto[]
-  /** Узел целиком принадлежит интерфейсу: служба хранит его, не разбирая. */
+  /** The node belongs to the UI entirely: the service stores it without parsing. */
   ui: Record<string, unknown>
 }
 
@@ -86,7 +86,7 @@ export interface ProbeResult {
   message: string
 }
 
-/** Метаданные сенсора из /api/history: подпись серий без опоры на текущий снимок. */
+/** Sensor metadata from /api/history: series labels without relying on the current snapshot. */
 export interface HistorySensor {
   id: string
   name: string
@@ -96,7 +96,7 @@ export interface HistorySensor {
 
 export interface HistorySeries {
   id: string
-  /** Пары [timestampMs, value]; пропущенные слоты сетки отсутствуют. */
+  /** [timestampMs, value] pairs; missed grid slots are absent. */
   points: [number, number][]
 }
 
@@ -108,7 +108,7 @@ export interface HistoryResponse {
   series: HistorySeries[]
 }
 
-/** Сводка журнала событий BMC (SEL) из памяти службы. */
+/** BMC event log (SEL) summary from service memory. */
 export interface SelInfo {
   version: string
   entryCount: number
@@ -117,19 +117,19 @@ export interface SelInfo {
   lastDeleteTime: string
   bmcTime: string | null
   bmcTimeOffsetSeconds: number | null
-  /** Состояние кэша журнала в службе: пусто / наполняется / готово / перечитывание. */
+  /** Journal cache state in the service: empty / loading / ready / rescanning. */
   cacheState: 'empty' | 'loading' | 'ready' | 'rescanning'
   cachedCount: number
   pollIntervalSeconds: number
 }
 
-/** Запись журнала SEL. Время — локальное настенное чтение часов BMC. */
+/** SEL journal entry. Time is the local wall reading of the BMC clock. */
 export interface SelEntry {
   recordId: number
   time: string
-  /** Источник записи: «BMC» (генератор 0x20) либо шестнадцатеричный идентификатор. */
+  /** Entry source: "BMC" (generator 0x20) or a hexadecimal identifier. */
   source: string
-  /** Метка раньше эпохи установки часов BMC — время записи недостоверно. */
+  /** A timestamp earlier than the BMC clock was set — the entry time is unreliable. */
   clockNotSet: boolean
   sensor: string
   sensorType: string
@@ -141,7 +141,7 @@ export interface SelEntries {
   entries: SelEntry[]
   nextRecordId: number
   hasMore: boolean
-  /** Журнал ещё наполняется в памяти службы — часть записей может отсутствовать. */
+  /** The journal is still being filled in service memory — some entries may be missing. */
   loading: boolean
   cachedCount: number
 }

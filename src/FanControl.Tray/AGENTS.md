@@ -1,53 +1,53 @@
-# FanControl.Tray — иконка в области уведомлений
+# FanControl.Tray — notification area icon
 
 ## Purpose
 
-Постоянно доступный вход в приложение: иконка в трее показывает текущие обороты и
-температуру, открывает веб-интерфейс и управляет жизненным циклом службы.
+The always-available entry point to the application: the tray icon shows current RPM and
+temperature, opens the web interface, and manages the service lifecycle.
 
 ## Ownership
 
-Владеет только представлением в области уведомлений и командами жизненного цикла службы.
-Не владеет ни доступом к BMC, ни логикой регулирования.
+Owns only the notification area presentation and service lifecycle commands.
+Does not own BMC access or regulation logic.
 
 ## Local Contracts
 
-- **Трей никогда не обращается к BMC напрямую.** Датчики идут по loopback HTTP
-  (`http://127.0.0.1:5080/api/sensors`), потому что WMI-IPMI требует администратора,
-  а трей должен запускаться обычным пользователем.
-- Жизненный цикл службы — через SCM (`ServiceController`) и `sc.exe`. Изменения требуют
-  прав администратора, поэтому вызовы идут через `Process.Start` с `Verb = "runas"`:
-  трей повышает права на одно действие, а не целиком.
-- Имя службы — `FanControlService`. Оно же используется при установке и удалении.
-- Текст подсказки оболочка ограничивает 63 символами — длинные строки обрезаются.
-- Необработанные исключения в апплете недопустимы: любой сбой опроса деградирует в текст
-  «служба не отвечает», а не в диалог ошибки.
-- Иконка — сгенерированный артефакт `app.ico`; исходник — `tools/generate-icon.ps1`
-  (три лопасти: четыре на 16 px читаются как «X»). Пересобирать после правки скрипта.
-- Трей не содержит цикла регулирования и таймеров, влияющих на железо: только опрос API
-  раз в 4 с.
+- **The tray never talks to the BMC directly.** Sensors come over loopback HTTP
+  (`http://127.0.0.1:5080/api/sensors`), because WMI-IPMI requires administrator rights,
+  and the tray must run as an ordinary user.
+- The service lifecycle goes through the SCM (`ServiceController`) and `sc.exe`. Changes require
+  administrator rights, so calls go through `Process.Start` with `Verb = "runas"`:
+  the tray elevates for one action, not entirely.
+- The service name is `FanControlService`. The same name is used for install and uninstall.
+- The shell limits the tooltip text to 63 characters — long strings are truncated.
+- Unhandled exceptions in the applet are unacceptable: any polling failure degrades into the text
+  "service is not responding", not into an error dialog.
+- The icon is the generated artifact `app.ico`; the source is `tools/generate-icon.ps1`
+  (three blades: four read as an "X" at 16 px). Rebuild after editing the script.
+- The tray contains no regulation loop and no timers affecting hardware: only API polling
+  every 4 s.
 
 ## Work Guidance
 
-- Новые пункты меню добавлять в `TrayApplicationContext`, состояние доступности
-  вычислять в `RefreshMenuState()` по статусу SCM, а не по факту ответа API.
-- Пункт, требующий прав администратора, обязан идти через `RunElevated`.
-- Приложение собирается как `WinExe`, поэтому диагностика — только через логи службы
-  и `GET /api/*`, консольного вывода нет.
+- Add new menu items in `TrayApplicationContext`, compute availability state
+  in `RefreshMenuState()` from SCM status, not from the fact of an API response.
+- An item requiring administrator rights must go through `RunElevated`.
+- The app is built as `WinExe`, so diagnostics — only through service logs
+  and `GET /api/*`, there is no console output.
 
 ## Verification
 
 ```powershell
 dotnet build src/FanControl.Tray -c Release
-# запуск обычным пользователем, служба — от администратора:
+# run as ordinary user, service — from administrator:
 src\FanControl.Tray\bin\Release\net10.0-windows\FanControl.Tray.exe
 ```
 
-Проверка вручную: иконка в области уведомлений, подсказка с `CPU …°C · … RPM`,
-меню содержит «Открыть интерфейс», «Запустить/Остановить службу», «Установить/Удалить
-службу» и «Выход». Windows может поместить новую иконку в переполнение (шеврон `^`) —
-тогда её следует закрепить перетаскиванием.
+Manual check: the icon in the notification area, tooltip with `CPU …°C · … RPM`,
+the menu contains "Open interface", "Start/Stop service", "Install/Uninstall
+service", and "Exit". Windows may place a new icon in the overflow (chevron `^`) —
+then it should be pinned by dragging.
 
 ## Child DOX Index
 
-Нет дочерних документов.
+No child documents.

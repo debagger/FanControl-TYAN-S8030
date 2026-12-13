@@ -1,6 +1,6 @@
 import type { SensorReading } from '../types'
 
-/** Имена датчиков BMC приходят как "CPU_Tctl_Value(1.0.32)" — скобки в интерфейсе лишние. */
+/** BMC sensor names arrive as "CPU_Tctl_Value(1.0.32)" — the parentheses are noise in the UI. */
 export function baseName(name: string): string {
   const cut = name.indexOf('(')
   return (cut < 0 ? name : name.slice(0, cut)).trim()
@@ -11,7 +11,7 @@ export function fmt(value: number | null | undefined, digits = 0): string {
   return value.toFixed(digits)
 }
 
-/** Устойчивая палитра: серии не должны менять цвет при переупорядочивании. */
+/** Stable palette: series must not change colour when reordered. */
 export const SERIES_COLORS = ['#4da3ff', '#ff6b6b', '#f0b429', '#3ddc84', '#b197fc', '#ff922b']
 
 export const DEFAULT_PINS = ['CPU_Tctl_Value', 'MB_Air_Inlet', 'SYS_Air_Outlet', 'CPU_FAN']

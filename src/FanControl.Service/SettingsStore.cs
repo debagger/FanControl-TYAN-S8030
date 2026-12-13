@@ -5,11 +5,11 @@ using FanControl.Core;
 namespace FanControl.Service;
 
 /// <summary>
-/// Хранит настройки в <c>%ProgramData%\FanControl\settings.json</c>.
+/// Stores settings in <c>%ProgramData%\FanControl\settings.json</c>.
 /// <para>
-/// Файл общий для службы, трея и веб-интерфейса, поэтому запись атомарная: при сбое
-/// питания не должно остаться обрезанного JSON. Узел <c>ui</c> служба не разбирает —
-/// он сохраняется как есть, чтобы фронтенд мог хранить там свои настройки.
+/// The file is shared by the service, the tray, and the web interface, so writes are atomic:
+/// a power failure must not leave truncated JSON behind. The <c>ui</c> node is not parsed by
+/// the service — it is preserved as is, so the frontend can store its settings there.
 /// </para>
 /// </summary>
 public sealed class SettingsStore
@@ -30,8 +30,8 @@ public sealed class SettingsStore
     {
         _logger = logger;
 
-        // Каталог можно подменить в тестах: иначе единственным местом проверки
-        // остаётся реальный %ProgramData%, который трогать нельзя.
+        // The directory can be substituted in tests: otherwise the only place to verify
+        // remains the real %ProgramData%, which must not be touched.
         Directory = baseDirectory ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "FanControl");
@@ -50,13 +50,13 @@ public sealed class SettingsStore
 
     public string LogDirectory { get; }
 
-    /// <summary>Текущие настройки. Изменяются только через <see cref="Replace"/>.</summary>
+    /// <summary>Current settings. Changed only through <see cref="Replace"/>.</summary>
     public FanControlSettings Current
     {
         get { lock (_gate) return _current; }
     }
 
-    /// <summary>Проверяет и сохраняет новые настройки. При ошибке текущие остаются нетронутыми.</summary>
+    /// <summary>Validates and saves new settings. On error the current ones remain untouched.</summary>
     public FanControlSettings Replace(FanControlSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -66,7 +66,7 @@ public sealed class SettingsStore
         {
             Write(settings);
             _current = settings;
-            _logger.LogInformation("Настройки сохранены: {Path}", SettingsPath);
+            _logger.LogInformation("Settings saved: {Path}", SettingsPath);
             return _current;
         }
     }
@@ -77,7 +77,7 @@ public sealed class SettingsStore
         {
             var defaults = FanControlSettings.CreateDefault();
             Write(defaults);
-            _logger.LogInformation("Созданы настройки по умолчанию: {Path}", SettingsPath);
+            _logger.LogInformation("Default settings created: {Path}", SettingsPath);
             return defaults;
         }
 
@@ -85,18 +85,18 @@ public sealed class SettingsStore
         {
             var json = File.ReadAllText(SettingsPath);
             var loaded = JsonSerializer.Deserialize<FanControlSettings>(json, JsonOptions);
-            if (loaded is null) throw new JsonException("пустой файл");
+            if (loaded is null) throw new JsonException("empty file");
 
             loaded.Validate();
             return loaded;
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException or IOException)
         {
-            // Битый файл нельзя молча перезаписывать: сохраняем копию для разбора.
+            // A broken file must not be silently overwritten: keep a copy for analysis.
             var broken = $"{SettingsPath}.bad-{DateTime.Now:yyyyMMdd-HHmmss}";
             try { File.Move(SettingsPath, broken); } catch (IOException) { }
 
-            _logger.LogError(ex, "Настройки не прочитаны, сохранена копия {Broken}, применены значения по умолчанию", broken);
+            _logger.LogError(ex, "Settings not read, copy {Broken} saved, default values applied", broken);
 
             var defaults = FanControlSettings.CreateDefault();
             Write(defaults);

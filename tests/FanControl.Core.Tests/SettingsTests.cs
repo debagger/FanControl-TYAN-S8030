@@ -3,9 +3,9 @@ using FanControl.Core;
 namespace FanControl.Core.Tests;
 
 /// <summary>
-/// Валидация настроек и признак «вентилятор под авторегулированием».
-/// Ошибка в этих правилах означает, что служба либо начнёт управлять каналом, который
-/// пользователь считал ручным, либо откажется работать с корректным конфигом.
+/// Settings validation and the "fan under auto-regulation" flag.
+/// An error in these rules means the service would either start controlling a channel
+/// the user considered manual, or refuse to work with a correct config.
 /// </summary>
 public sealed class SettingsTests
 {
@@ -44,7 +44,7 @@ public sealed class SettingsTests
         Assert.Equal(6, settings.Fans.Count);
         Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, settings.Fans.Select(f => f.Channel).Order());
 
-        // По умолчанию служба не должна трогать ни один канал, пока его не настроили.
+        // By default the service must not touch any channel until it is configured.
         Assert.All(settings.Fans, fan => Assert.False(fan.IsAuto));
         Assert.Contains(settings.Fans, fan => fan.Header == "CPU_FAN");
     }
@@ -84,7 +84,7 @@ public sealed class SettingsTests
         var settings = FanControlSettings.CreateDefault();
         settings.Fans[0] = AutoFan(threshold: 90, critical: 85);
 
-        // Иначе аварийная защита срабатывала бы раньше обычного регулирования.
+        // Otherwise the emergency protection would trigger before normal regulation.
         Assert.ThrowsAny<ArgumentException>(() => settings.Validate());
     }
 

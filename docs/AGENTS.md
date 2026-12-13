@@ -1,39 +1,39 @@
-# docs — долговременные документы
+# docs — long-lived documents
 
 ## Purpose
 
-Документы, которые остаются полезными после завершения задачи: отчёт о выполнимости,
-принятые решения по архитектуре, руководство по эксплуатации.
+Documents that remain useful after the task is done: the feasibility report,
+accepted architecture decisions, the operations guide.
 
 ## Ownership
 
-Владеет долговременным знанием о железе и решениях. Не дублирует правила разработки —
-они в корневом `AGENTS.md` и в `AGENTS.md` проектов.
+Owns long-lived knowledge about hardware and decisions. Does not duplicate development rules —
+they are in the root `AGENTS.md` and in the projects' `AGENTS.md`.
 
 ## Local Contracts
 
-- `feasibility.md` — **измеренная база**: факты, полученные на живой плате, с командами
-  и числами. Расхождение с реальностью означает, что документ устарел и его правят.
-- `installation.md` — инструкция для конечного пользователя. Источник истины: при сборке
-  `build.ps1` копирует её в `publish\README.md` и `publish\app\README.md`, поэтому править
-  нужно только здесь, копии не редактируются вручную.
-- Документ описывает текущее состояние, а не историю попыток. Хронология и «сначала
-  думали так» удаляются.
-- Все числа (обороты, температуры, коды завершения) должны быть воспроизводимы
-  командами из `tools/` или `FanControl.Cli`.
+- `feasibility.md` — **the measured base**: facts obtained on the live board, with commands
+  and numbers. A discrepancy with reality means the document is outdated and it is corrected.
+- `installation.md` — instructions for the end user. Source of truth: at build time
+  `build.ps1` copies it to `publish\README.md` and `publish\app\README.md`, so edit
+  only here, the copies are not edited manually.
+- A document describes the current state, not the history of attempts. Chronology and "we first
+  thought so" are removed.
+- All numbers (RPM, temperatures, completion codes) must be reproducible
+  with commands from `tools/` or `FanControl.Cli`.
 
 ## Work Guidance
 
-- Новый документ создавать, когда знание переживает текущую задачу и не помещается
-  в `AGENTS.md` проекта.
-- Схемы и таблицы предпочтительнее абзацев: документ читают выборочно.
-- Русский язык, единицы измерения — метрические, температуры в °C.
+- Create a new document when knowledge outlives the current task and does not fit
+  in the project's `AGENTS.md`.
+- Diagrams and tables are preferred over paragraphs: documents are read selectively.
+- Language — English, units of measurement — metric, temperatures in °C.
 
 ## Verification
 
-Проверок нет: документы не исполняются. Корректность подтверждается повторным
-измерением через `tools/`.
+No checks: documents are not executed. Correctness is confirmed by re-measurement
+via `tools/`.
 
 ## Child DOX Index
 
-Нет дочерних документов.
+No child documents.

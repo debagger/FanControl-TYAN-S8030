@@ -1,23 +1,23 @@
 namespace FanControl.Ipmi;
 
 /// <summary>
-/// Читает системный журнал событий BMC (SEL) стандартными командами хранилища (NetFn 0x0A).
+/// Reads the BMC system event log (SEL) with standard storage commands (NetFn 0x0A).
 /// <para>
-/// Проверено на живой плате (BMC 6.02, зонды v1–v4): <c>Get SEL Entry</c> принимает ровно
-/// шестибайтовый запрос — бронь(2)=0000h + ID записи(2) + смещение(1) + количество байт(1);
-/// запросы длиной 5/7/8/9 байт отвергаются кодом 0xC7. Количество байт = 0 возвращает пустую
-/// запись (приходит только ID следующей); 0xFF — всю 16-байтовую запись. Бронь не требуется
-/// для смещения 0 и обязательна для ненулевого смещения (без неё 0xC5). ID записи 0000h —
-/// первая запись журнала, FFFFh — последняя.
+/// Verified on the live board (BMC 6.02, probes v1–v4): <c>Get SEL Entry</c> accepts exactly
+/// a six-byte request — reservation(2)=0000h + record ID(2) + offset(1) + byte count(1);
+/// requests of length 5/7/8/9 bytes are rejected with code 0xC7. Byte count = 0 returns an
+/// empty record (only the next ID comes); 0xFF — the whole 16-byte record. Reservation is not
+/// required for offset 0 and is required for a nonzero offset (without it 0xC5). Record ID
+/// 0000h is the first log record, FFFFh — the last.
 /// </para>
 /// <para>
-/// Проверенная разметка записи (байты, 1-индексация): 1–2 ID записи, 3 тип записи (0x02 —
-/// системная), 4–7 метка времени (32-битные секунды; часы BMC хранят локальное настенное
-/// время хоста как эпоху UTC), 8 идентификатор генератора, 9 зарезервировано (0x00 на этой
-/// прошивке), 10 версия формата сообщений событий (0x04 — IPMI v2.0), 11 тип сенсора,
-/// 12 номер сенсора, 13 направление/тип события, 14–16 данные события 1–3. Границы
-/// «тип/номер/данные» сверены с SDR-дампом платы и колонкой данных события отчёта AIDA64:
-/// константа 0x04 на байте 10 — версия формата, а не тип сенсора.
+/// Verified record layout (bytes, 1-indexed): 1–2 record ID, 3 record type (0x02 — system),
+/// 4–7 timestamp (32-bit seconds; the BMC clock stores the host's local wall-clock time as a
+/// UTC epoch), 8 generator ID, 9 reserved (0x00 on this firmware), 10 event message format
+/// version (0x04 — IPMI v2.0), 11 sensor type, 12 sensor number, 13 event direction/type,
+/// 14–16 event data 1–3. The "type/number/data" boundaries were cross-checked against the
+/// board's SDR dump and the event data column of the AIDA64 report: the constant 0x04 at
+/// byte 10 is the format version, not the sensor type.
 /// </para>
 /// </summary>
 public sealed class IpmiSelReader(IIpmiTransport transport)
@@ -27,27 +27,27 @@ public sealed class IpmiSelReader(IIpmiTransport transport)
     public const byte GetSelTimeCommand = 0x48;
     public const byte GetSelEntryCommand = 0x43;
 
-    /// <summary>ID запроса «первая запись журнала».</summary>
+    /// <summary>Request ID for "first log record".</summary>
     public const ushort FirstRecordId = 0x0000;
 
-    /// <summary>ID следующей записи, означающий «журнал закончился».</summary>
+    /// <summary>Next-record ID meaning "the log is exhausted".</summary>
     public const ushort LastRecordId = 0xFFFF;
 
     public const int RecordSize = 16;
 
     private const byte WholeRecord = 0xFF;
 
-    /// <summary>Get SEL Info (0x0A/0x40): версия, число записей, свободное место, время добавления/очистки.</summary>
+    /// <summary>Get SEL Info (0x0A/0x40): version, record count, free space, add/clear time.</summary>
     public IpmiResponse GetSelInfo() => transport.Send(StorageNetFunction, GetSelInfoCommand);
 
-    /// <summary>Get SEL Time (0x0A/0x48): часы BMC как 32-битные секунды (локальное настенное время как эпоха UTC).</summary>
+    /// <summary>Get SEL Time (0x0A/0x48): BMC clock as 32-bit seconds (local wall-clock time as UTC epoch).</summary>
     public IpmiResponse GetSelTime() => transport.Send(StorageNetFunction, GetSelTimeCommand);
 
     /// <summary>
-    /// Читает записи, начиная с <paramref name="fromRecordId"/> (FirstRecordId — первая запись
-    /// журнала), и обходит журнал по ID следующей записи; останавливается на конце журнала
-    /// (FFFFh) или по достижении <paramref name="maxCount"/>. Ненулевой код завершения
-    /// возвращается как данные (правило проекта: отказ BMC — это данные, а не исключение).
+    /// Reads records starting from <paramref name="fromRecordId"/> (FirstRecordId — the first
+    /// log record) and walks the log by the next-record ID; stops at the end of the log
+    /// (FFFFh) or upon reaching <paramref name="maxCount"/>. A nonzero completion code
+    /// is returned as data (project rule: a BMC rejection is data, not an exception).
     /// </summary>
     public IpmiSelReadResult ReadRecords(ushort fromRecordId, int maxCount)
     {
@@ -83,10 +83,10 @@ public sealed class IpmiSelReader(IIpmiTransport transport)
     }
 }
 
-/// <summary>Результат обхода журнала: прочитанные записи, ID следующей и код завершения.</summary>
-/// <param name="Records">Прочитанные записи в порядке обхода.</param>
-/// <param name="NextRecordId">ID следующей записи (0xFFFF — журнал закончился).</param>
-/// <param name="CompletionCode">Код завершения последнего запроса (0x00 — успех).</param>
+/// <summary>Result of a log walk: records read, the next ID, and the completion code.</summary>
+/// <param name="Records">Records read, in walk order.</param>
+/// <param name="NextRecordId">ID of the next record (0xFFFF — the log is exhausted).</param>
+/// <param name="CompletionCode">Completion code of the last request (0x00 — success).</param>
 public sealed record IpmiSelReadResult(
     IReadOnlyList<SelRecord> Records,
     ushort NextRecordId,
@@ -94,14 +94,14 @@ public sealed record IpmiSelReadResult(
 {
     public bool IsSuccess => CompletionCode == 0x00;
 
-    /// <summary>Журнал прочитан до конца.</summary>
+    /// <summary>The log was read to the end.</summary>
     public bool AtEnd => NextRecordId == IpmiSelReader.LastRecordId;
 }
 
 /// <summary>
-/// Одна запись системного журнала SEL (16-байтовая запись системного события).
-/// Метка времени: секунды эпохи, в которых BMC хранит локальное настенное время хоста
-/// как эпоху UTC — отображать форматированием как UTC, без арифметической поправки.
+/// One SEL system log record (a 16-byte system event record).
+/// Timestamp: epoch seconds in which the BMC stores the host's local wall-clock time
+/// as a UTC epoch — display by formatting as UTC, without arithmetic correction.
 /// </summary>
 public sealed record SelRecord(
     ushort RecordId,
@@ -117,7 +117,7 @@ public sealed record SelRecord(
     byte Data2,
     byte Data3)
 {
-    /// <summary>Разбор 16-байтовой записи из ответа Get SEL Entry (смещение — начало данных записи).</summary>
+    /// <summary>Parses a 16-byte record from a Get SEL Entry response (offset — start of the record data).</summary>
     public static SelRecord Parse(byte[] data, int offset) => new(
         RecordId: (ushort)(data[offset] | (data[offset + 1] << 8)),
         RecordType: data[offset + 2],
@@ -135,14 +135,14 @@ public sealed record SelRecord(
         Data2: data[offset + 14],
         Data3: data[offset + 15]);
 
-    /// <summary>Бит 7 байта направления/типа события: 0 — установление (assertion), 1 — снятие (deassertion).</summary>
+    /// <summary>Bit 7 of the event direction/type byte: 0 — assertion, 1 — deassertion.</summary>
     public bool IsDeassertion => (EventDirectionType & 0x80) != 0;
 
-    /// <summary>Данные события исходно, например «02 FF FF» — как в отчёте AIDA64.</summary>
+    /// <summary>Event data raw, e.g. "02 FF FF" — as in the AIDA64 report.</summary>
     public string RawEventData => $"{Data1:X2} {Data2:X2} {Data3:X2}";
 }
 
-/// <summary>Сводка журнала из ответа Get SEL Info.</summary>
+/// <summary>Log summary from a Get SEL Info response.</summary>
 public sealed record SelInfo(
     byte Version,
     ushort EntryCount,

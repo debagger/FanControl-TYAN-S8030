@@ -6,8 +6,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace FanControl.Service.Tests;
 
 /// <summary>
-/// Персистентность настроек. Проверяется на временном каталоге, чтобы не трогать
-/// реальный <c>%ProgramData%\FanControl</c> и не зависеть от прав процесса.
+/// Settings persistence. Checked on a temporary directory so as not to touch
+/// the real <c>%ProgramData%\FanControl</c> and not depend on process rights.
 /// </summary>
 public sealed class SettingsStoreTests : IDisposable
 {
@@ -28,7 +28,7 @@ public sealed class SettingsStoreTests : IDisposable
 
     private SettingsStore CreateStore() => new(NullLogger<SettingsStore>.Instance, _directory);
 
-    /// <summary>Копия через сериализацию — так же, как настройки приходят из API.</summary>
+    /// <summary>Copy through serialization — the same way settings arrive from the API.</summary>
     private static FanControlSettings Clone(FanControlSettings settings) =>
         JsonSerializer.Deserialize<FanControlSettings>(JsonSerializer.Serialize(settings, JsonOptions), JsonOptions)!;
 
@@ -55,7 +55,7 @@ public sealed class SettingsStoreTests : IDisposable
 
         store.Replace(updated);
 
-        // Новый экземпляр читает файл с нуля — как после перезапуска службы.
+        // A new instance reads the file from scratch — as after a service restart.
         var reloaded = CreateStore();
         var fan = reloaded.Current.Fans.Single(f => f.Channel == 0);
 

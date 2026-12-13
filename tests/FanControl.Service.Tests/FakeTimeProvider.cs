@@ -1,8 +1,8 @@
 namespace FanControl.Service.Tests;
 
 /// <summary>
-/// Детерминированные часы. TimeProvider — часть базового фреймворка с .NET 8,
-/// поэтому фейку нужны только два абстрактных члена; какие-либо пакеты не нужны.
+/// Deterministic clock. TimeProvider is part of the base framework since .NET 8,
+/// so the fake needs only two abstract members; no packages required.
 /// </summary>
 public sealed class FakeTimeProvider : TimeProvider
 {

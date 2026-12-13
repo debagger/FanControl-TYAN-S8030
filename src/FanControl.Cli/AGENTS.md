@@ -1,34 +1,34 @@
-# FanControl.Cli — диагностика
+# FanControl.Cli — diagnostics
 
 ## Purpose
 
-Консольный инструмент для работы с BMC без службы: сведения о плате, чтение датчиков
-и прямая установка скважности. Нужен для ввода в эксплуатацию и разбора инцидентов.
+A console tool for working with the BMC without the service: board info, reading sensors,
+and setting duty directly. Needed for commissioning and incident analysis.
 
 ## Ownership
 
-Владеет набором команд и их выводом. Не содержит собственной логики протокола —
-использует `FanControl.Ipmi` и `FanControl.Core`.
+Owns the set of commands and their output. Contains no protocol logic of its own —
+it uses `FanControl.Ipmi` and `FanControl.Core`.
 
 ## Local Contracts
 
-- Команды чтения (`devid`, `sensors`, `sel`) не меняют состояние оборудования.
-- `sel [info|list N]` — журнал событий BMC (SEL): `info` — сводка (версия, число записей,
-  время добавления/очистки, часы BMC), `list N` — первые N записей с декодированием
-  (сенсор, описание, данные события). Имена сенсоров и пороги в `list` резолвятся по
-  живому снимку CIM-датчиков (один обход `CimSensorSource.Read()`; при недоступности CIM
-  — подписи по типу и номеру). Записи эпохи неустановленных часов BMC помечены `*`.
-  Чтение порционное; полный журнал из ~2000 записей читается минутами (KCS ≈75 мс на вызов).
-- Команды записи (`set`, `all`) обязаны печатать completion code и его расшифровку:
-  отказ BMC — ожидаемый результат для неуправляемого канала, а не ошибка программы.
-- Коды возврата: `0` успех, `1` ошибка команды/отказ BMC, `2` прочее исключение,
-  `3` IPMI недоступен.
-- Требуется запуск от администратора.
+- Read commands (`devid`, `sensors`, `sel`) do not change hardware state.
+- `sel [info|list N]` — the BMC event log (SEL): `info` is a summary (version, record count,
+  add/clear time, BMC clock), `list N` — the first N records with decoding
+  (sensor, description, event data). Sensor names and thresholds in `list` are resolved from
+  a live snapshot of CIM sensors (one `CimSensorSource.Read()` pass; when CIM is unavailable
+  — labels by type and number). Records from the era of unset BMC clocks are marked `*`.
+  Reading is chunked; the full log of ~2000 records takes minutes to read (KCS ≈75 ms per call).
+- Write commands (`set`, `all`) must print the completion code and its decoding:
+  a BMC rejection is an expected outcome for an uncontrolled channel, not a program error.
+- Exit codes: `0` success, `1` command error/BMC rejection, `2` other exception,
+  `3` IPMI unavailable.
+- Requires running as administrator.
 
 ## Work Guidance
 
-- Новые команды держать однострочными в `switch` и выносить тело в отдельный метод.
-- Не добавлять в CLI сценарии с циклами и таймерами — это область службы.
+- Keep new commands as one-liners in the `switch` and extract the body into a separate method.
+- Do not add scenarios with loops and timers to the CLI — that is the service's domain.
 
 ## Verification
 
@@ -42,4 +42,4 @@ tools\verify-cli.ps1
 
 ## Child DOX Index
 
-Нет дочерних документов.
+No child documents.

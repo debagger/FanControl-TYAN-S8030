@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import type { FanConfigDto, FanStatus, SensorReading } from '../types'
 import { baseName } from '../lib/format'
+import { t } from '../lib/i18n'
 
 const props = defineProps<{
   fans: FanStatus[]
@@ -12,20 +13,20 @@ const props = defineProps<{
 
 const emit = defineEmits<{ configure: [channel: number] }>()
 
-/** Нижняя граница шкалы температур, °C. Ниже неё всё равно никто не работает. */
+/** Lower bound of the temperature scale, °C. Below it nobody operates anyway. */
 const DOMAIN_MIN = 20
 
 /**
- * Предыдущая скважность хранится вне реактивности: если читать её внутри computed,
- * а писать из watch на тот же computed, Vue получает рекурсивное обновление.
+ * The previous duty is kept outside reactivity: if it were read inside a computed
+ * while written from a watch on that same computed, Vue would get a recursive update.
  */
 const previousDuty = new Map<number, number>()
 const trends = ref<Record<number, Loop['trend']>>({})
 
 /**
- * Один регулируемый параметр: имя датчика, текущее значение и его собственный порог.
- * Шкала своя у каждого датчика — иначе на одном поле не показать, где у каждого
- * источника его порог и как близко к нему датчик сейчас подошёл.
+ * One regulated parameter: sensor name, current value and its own threshold.
+ * Each sensor has its own scale — otherwise one field cannot show where each
+ * source's threshold is and how close the sensor currently is to it.
  */
 interface LoopSource {
   name: string
@@ -60,8 +61,8 @@ const loopsBase = computed<LoopBase[]>(() => {
     .map((fan) => {
       const config = props.configs.find((c) => c.channel === fan.channel)
 
-      // Каждый источник считается отдельно: пользователь должен видеть, по каким
-      // датчикам идёт регулирование и какой из них сейчас выше своего порога.
+      // Each source is computed separately: the user must see which sensors
+      // the regulation follows and which of them is currently above its threshold.
       const sources: LoopSource[] = (config?.sources ?? []).map((source) => {
         const reading = byName.get(source.sensorName)
         const value = reading && Number.isFinite(reading.value) ? reading.value : null
@@ -115,8 +116,8 @@ const loops = computed<Loop[]>(() =>
 )
 
 /**
- * Домен у всех шкал одного контура общий: датчики остаются сравнимыми между собой,
- * а различаются у них порог, зона гистерезиса и текущее положение маркера.
+ * The domain of all scales of one loop is shared: sensors stay comparable
+ * to each other; what differs is their threshold, hysteresis zone and current marker position.
  */
 function position(value: number, critical: number): number {
   const span = Math.max(1, critical - DOMAIN_MIN)
@@ -125,10 +126,10 @@ function position(value: number, critical: number): number {
 }
 
 function trendLabel(trend: Loop['trend']): string {
-  return trend === 'up' ? '↑ растут' : trend === 'down' ? '↓ падают' : '→ ровно'
+  return trend === 'up' ? t('reg.trend.up') : trend === 'down' ? t('reg.trend.down') : t('reg.trend.steady')
 }
 
-/** Подписи датчиков читаемее без служебных суффиксов BMC. */
+/** Labels read better without the BMC service suffixes. */
 function pretty(name: string): string {
   return name.replace(/_Value$/, '').replace(/_/g, ' ')
 }
@@ -137,14 +138,13 @@ function pretty(name: string): string {
 <template>
   <article class="panel panel-regulation">
     <header class="panel-head">
-      <h2>Регулирование</h2>
-      <span class="panel-note">{{ loops.length ? `контуров: ${loops.length}` : 'не настроено' }}</span>
+      <h2>{{ t('reg.title') }}</h2>
+      <span class="panel-note">{{ loops.length ? t('reg.loopsCount', { count: loops.length }) : t('reg.none') }}</span>
     </header>
 
     <div class="loop-list">
       <p v-if="!loops.length" class="empty">
-        Ни один вентилятор не переведён в авторежим. Включите авто в таблице вентиляторов
-        и настройте источники температуры.
+        {{ t('reg.empty') }}
       </p>
 
       <article v-for="loop in loops" :key="loop.channel" class="loop-card">
@@ -157,13 +157,13 @@ function pretty(name: string): string {
           <span class="loop-rpm mono">{{ loop.rpm ?? '—' }}<small>rpm</small></span>
           <span class="loop-sep">/</span>
           <span class="loop-duty mono">{{ loop.duty ?? '—' }}<small>%</small></span>
-          <button class="gear" title="Настройки регулирования" @click="emit('configure', loop.channel)">⚙</button>
+          <button class="gear" :title="t('reg.gear.title')" @click="emit('configure', loop.channel)">⚙</button>
         </header>
 
         <div class="loop-sources">
-          <span class="loop-sources-head">регулируется по</span>
+          <span class="loop-sources-head">{{ t('reg.regulatedBy') }}</span>
 
-          <!-- Шкала своя у каждого датчика: порог, зона гистерезиса и маркер значения. -->
+          <!-- Each sensor has its own scale: threshold, hysteresis zone and value marker. -->
           <div
             v-for="source in loop.sources"
             :key="source.name"
@@ -175,7 +175,7 @@ function pretty(name: string): string {
               <span class="loop-source-value mono">{{ source.value !== null ? source.value.toFixed(1) + '°' : '—' }}</span>
               <span class="loop-source-threshold mono">/ {{ source.threshold }}°</span>
               <span class="loop-source-state" :class="source.over ? 'state-over' : 'state-ok'">
-                {{ source.over ? 'выше' : 'ниже' }}
+                {{ source.over ? t('reg.over') : t('reg.under') }}
               </span>
             </div>
 
@@ -197,7 +197,7 @@ function pretty(name: string): string {
               <div
                 class="gauge-tick"
                 :style="{ left: position(source.threshold, loop.critical) + '%' }"
-                :title="`порог ${source.threshold}°`"
+                :title="t('reg.thresholdTitle', { value: source.threshold })"
               ></div>
 
               <div
@@ -209,7 +209,7 @@ function pretty(name: string): string {
             </div>
           </div>
 
-          <!-- Домен у шкал контура общий, поэтому границы вынесены в одну подпись. -->
+          <!-- The loop's scales share one domain, so the bounds are labeled once. -->
           <div v-if="loop.sources.length" class="gauge-axis">
             <span>{{ DOMAIN_MIN }}°</span>
             <span>{{ loop.critical }}°</span>
@@ -223,15 +223,15 @@ function pretty(name: string): string {
               v-if="loop.target !== null"
               class="duty-target"
               :style="{ left: loop.target + '%' }"
-              :title="`цель ${loop.target}%`"
+              :title="t('reg.targetTitle', { value: loop.target })"
             ></div>
           </div>
         </div>
 
         <footer class="loop-stats">
-          <span><i>цель</i> {{ loop.target ?? '—' }}%</span>
-          <span><i>мин</i> {{ loop.minPercent }}%</span>
-          <span>{{ loop.rampUp }}/{{ loop.rampDown }} %/с</span>
+          <span><i>{{ t('reg.stat.target') }}</i> {{ loop.target ?? '—' }}%</span>
+          <span><i>{{ t('reg.stat.min') }}</i> {{ loop.minPercent }}%</span>
+          <span>{{ t('reg.stat.ramp', { up: loop.rampUp, down: loop.rampDown }) }}</span>
           <span class="loop-trend" :class="'trend-' + loop.trend">{{ trendLabel(loop.trend) }}</span>
         </footer>
       </article>

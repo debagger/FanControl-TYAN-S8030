@@ -87,8 +87,8 @@ function Log-Record([string]$tag, $r) {
     $d1 = [int]$rec[13]; $d2 = [int]$rec[14]; $d3 = [int]$rec[15]
     $tsText = 'zero'
     if ($ts -gt 0) {
-        # Часы BMC хранят локальное время как UTC: форматируем как UTC —
-        # получим «настенное» локальное чтение без смещения.
+        # The BMC clock stores local time as UTC: format as UTC -
+        # this gives the "wall-clock" local reading without any offset.
         $tsText = [DateTimeOffset]::FromUnixTimeSeconds($ts).ToString('yyyy-MM-dd HH:mm:ss')
     }
     W ("  {0}: next=0x{1:X4} rid=0x{2:X4} type=0x{3:X2} ts={4} ({5}) gen=0x{6:X2} rsv=0x{7:X2} evm=0x{8:X2} sensor={9} (0x{10:X2} num 0x{11:X2}) dir=0x{12:X2} data={13:X2} {14:X2} {15:X2}" -f `

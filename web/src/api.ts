@@ -25,8 +25,8 @@ export const api = {
   settings: () => getJson<SettingsDto>('/api/settings'),
 
   /**
-   * История показаний. Первый запрос (seed) — без фильтра sensors: нужны метаданные
-   * id↔name; все последующие — по id закреплённых сенсоров.
+   * Sensor history. The first request (seed) has no sensors filter: only the
+   * id↔name metadata is needed; all subsequent ones are by the pinned sensors' ids.
    */
   history(params: { from?: string; to?: string; interval?: number; sensors?: string[] }): Promise<HistoryResponse> {
     const query = new URLSearchParams()
@@ -40,7 +40,7 @@ export const api = {
 
   selInfo: () => getJson<SelInfo>('/api/sel/info'),
 
-  /** Записи журнала SEL из памяти службы; limit — максимум записей в ответе. */
+  /** SEL journal entries from service memory; limit — the maximum entries in the response. */
   selEntries: (limit?: number): Promise<SelEntries> => {
     const query = new URLSearchParams()
     if (limit) query.set('limit', String(limit))
@@ -73,7 +73,7 @@ export const api = {
   async setDuty(channel: number, duty: number): Promise<FanWriteResult> {
     const response = await fetch(`/api/fans/${channel}?duty=${duty}`, { method: 'POST' })
     if (!response.ok) {
-      // Сервер объясняет отказ текстом (например, канал под авторегулированием).
+      // The server explains the rejection with text (for example, the channel is under auto-regulation).
       const detail = await response.text()
       throw new Error(detail || `HTTP ${response.status}`)
     }

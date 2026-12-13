@@ -1,108 +1,108 @@
-# FanControl — установка и эксплуатация
+# FanControl — installation and operation
 
-Приложение для управления вентиляторами платы **TYAN S8030GM2NE** из-под Windows.
-Читает датчики BMC напрямую через драйвер IPMI и задаёт скважность ШИМ.
+An application for controlling the fans of the **TYAN S8030GM2NE** board from Windows.
+Reads BMC sensors directly through the IPMI driver and sets the PWM duty.
 
-## Требования
+## Requirements
 
 | | |
 |---|---|
-| ОС | Windows 10 / 11, x64 |
-| Плата | TYAN S8030GM2NE (другие не поддерживаются) |
-| Что нужно установить | **ничего** — .NET, Node и VC++ Redist не требуются |
-| Права | администратор — только на установку и запуск службы |
+| OS | Windows 10 / 11, x64 |
+| Board | TYAN S8030GM2NE (others are not supported) |
+| What to install | **nothing** — .NET, Node, and VC++ Redist are not required |
+| Rights | administrator — only for installing and starting the service |
 
-Проверено на Windows 10 Pro 19045, BIOS V4.04, BMC 6.02.
+Verified on Windows 10 Pro 19045, BIOS V4.04, BMC 6.02.
 
-## Состав папки
+## Folder contents
 
-| Файл | Назначение |
+| File | Purpose |
 |---|---|
-| `FanControl.Tray.exe` | иконка в трее — с неё начинается работа |
-| `FanControl.Service.exe` | служба: опрос датчиков, API, веб-интерфейс |
-| `wwwroot\` | веб-интерфейс |
-| остальное | среда выполнения .NET — не удалять |
+| `FanControl.Tray.exe` | tray icon — work starts here |
+| `FanControl.Service.exe` | service: sensor polling, API, web interface |
+| `wwwroot\` | web interface |
+| the rest | .NET runtime — do not delete |
 
-Оба exe должны лежать в одной папке: трей ищет службу рядом с собой, и только тогда
-в его меню доступен пункт установки службы.
+Both exes must sit in the same folder: the tray looks for the service next to itself, and only then
+the install service item is available in its menu.
 
-## Установка
+## Installation
 
-### Автоматически (рекомендуется)
+### Automatically (recommended)
 
-Из папки сборки, в PowerShell от имени администратора:
+From the build folder, in PowerShell as administrator:
 
 ```powershell
 tools\install-service.ps1
 ```
 
-Скрипт копирует пакет из `publish\app` в `C:\Program Files\FanControl`, регистрирует
-службу `FanControlService` с автозапуском и перезапуском при сбое, запускает её и создаёт
-ярлык трея в автозагрузке пользователя. Настройки и журналы остаются в
-`%ProgramData%\FanControl` и переживают переустановку.
+The script copies the package from `publish\app` to `C:\Program Files\FanControl`, registers
+the `FanControlService` service with autostart and restart on failure, starts it, and creates
+a tray shortcut in the user's startup. Settings and logs stay in
+`%ProgramData%\FanControl` and survive reinstallation.
 
-Параметры: `-Source` (папка пакета), `-Target` (куда ставить), `-SkipTrayAutostart`.
+Parameters: `-Source` (package folder), `-Target` (where to install), `-SkipTrayAutostart`.
 
-### Вручную
+### Manually
 
-1. Скопируйте папку целиком на локальный диск, например в `C:\Program Files\FanControl`.
-   Не запускайте из архива и с сетевого диска.
+1. Copy the whole folder to a local disk, e.g. to `C:\Program Files\FanControl`.
+   Do not run from an archive or a network drive.
 
-2. Запустите `FanControl.Tray.exe`. В области уведомлений появится иконка вентилятора.
-   Windows может поместить её в переполнение — нажмите `^` слева от часов и перетащите
-   иконку на панель.
+2. Run `FanControl.Tray.exe`. A fan icon appears in the notification area.
+   Windows may place it in the overflow — click `^` left of the clock and drag
+   the icon to the panel.
 
-3. Меню трея → **«Установить службу…»** → подтвердите запрос UAC.
-   Служба регистрируется как `FanControlService` с автоматическим запуском при загрузке.
+3. Tray menu → **"Install service…"** → confirm the UAC prompt.
+   The service is registered as `FanControlService` with automatic start at boot.
 
-4. Меню трея → **«Запустить службу»**.
+4. Tray menu → **"Start service"**.
 
-5. Меню трея → **«Открыть интерфейс»** (или откройте <http://127.0.0.1:5080> в браузере).
+5. Tray menu → **"Open interface"** (or open <http://127.0.0.1:5080> in a browser).
 
-Дальше служба поднимается вместе с системой, трей нужен только для мониторинга
-и ручного управления. Запускать exe вручную больше не требуется. Чтобы трей появлялся
-после входа в систему, положите ярлык на `FanControl.Tray.exe` в автозагрузку
-(`shell:startup`) — установочный скрипт делает это сам.
+From now on the service starts with the system, the tray is only needed for monitoring
+and manual control. Running the exe manually is no longer required. To make the tray appear
+after sign-in, put a shortcut to `FanControl.Tray.exe` in startup
+(`shell:startup`) — the install script does this itself.
 
-## Проверка, что всё работает
+## Checking that everything works
 
-- Подсказка на иконке показывает `CPU …°C · … RPM` — значит служба отвечает.
-- В веб-интерфейсе заполнены блоки «Температуры», «Вентиляторы», «Напряжения»,
-  и строится график. Ожидается **51 датчик**.
-- В шапке интерфейса: `TYAN S8030GM2NE · BMC 6.02 · IPMI 2.0`.
+- The icon tooltip shows `CPU …°C · … RPM` — the service is responding.
+- In the web interface the "Temperatures", "Fans", "Voltages" blocks are filled in,
+  and a chart is drawn. **51 sensors** are expected.
+- In the UI header: `TYAN S8030GM2NE · BMC 6.02 · IPMI 2.0`.
 
-Проверка через консоль:
+Check via console:
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:5080/api/info
 ```
 
-## Текущие ограничения
+## Current limitations
 
-Это важно прочитать до того, как менять скважность.
+Important to read before changing duty.
 
-- **Автоматическое регулирование ещё не реализовано.** Приложение показывает датчики
-  и позволяет задать скважность вручную; кривые охлаждения — следующий этап.
-- **В прошивке BMC нет режима «авто».** Команда возврата управления отвергается,
-  поэтому заданная скважность сохраняется и после остановки службы. Вернуть полные
-  обороты можно вручную (100 %) или перезагрузкой BMC.
-- **Управляется только канал 0** (`CPU_FAN`). `SYS_FAN_1` — 3-контактный вентилятор,
-  ШИМ на него не действует; остальные каналы не проверены.
-- Веб-интерфейс слушает только `127.0.0.1` — с других машин он недоступен.
+- **Automatic regulation is not implemented yet.** The application shows sensors
+  and allows setting duty manually; cooling curves are the next stage.
+- **The BMC firmware has no "auto" mode.** The command returning control is rejected,
+  so the set duty persists after the service stops. Full
+  RPM can be restored manually (100 %) or by rebooting the BMC.
+- **Only channel 0 is controlled** (`CPU_FAN`). `SYS_FAN_1` is a 3-pin fan,
+  PWM does not affect it; the other channels are not verified.
+- The web interface listens only on `127.0.0.1` — it is unreachable from other machines.
 
-## Удаление
+## Uninstall
 
-1. Меню трея → **«Остановить службу»**.
-2. Меню трея → **«Удалить службу…»**.
-3. Выход из трея, затем удаление папки.
+1. Tray menu → **"Stop service"**.
+2. Tray menu → **"Uninstall service…"**.
+3. Exit the tray, then delete the folder.
 
-## Если что-то не работает
+## If something does not work
 
-| Симптом | Причина и решение |
+| Symptom | Cause and fix |
 |---|---|
-| Иконки не видно | Она в переполнении: нажмите `^` и закрепите перетаскиванием |
-| «IPMI недоступен» в интерфейсе | Служба не запущена или работает не под `LocalSystem`. Проверьте «Запустить службу» |
-| «служба не отвечает» в подсказке | Служба остановлена либо порт 5080 занят другим процессом |
-| Пункт «Установить службу» серый | Рядом с треем нет `FanControl.Service.exe` — папка скопирована не целиком |
-| Установка не срабатывает | Отклонён запрос UAC; повторите пункт меню |
-| Датчики есть, обороты не меняются | Ожидаемо для 3-контактных вентиляторов и для каналов вне 0 |
+| The icon is not visible | It is in the overflow: click `^` and pin it by dragging |
+| "IPMI unavailable" in the UI | The service is not running or not running as `LocalSystem`. Check "Start service" |
+| "service is not responding" in the tooltip | The service is stopped or port 5080 is taken by another process |
+| The "Install service" item is gray | There is no `FanControl.Service.exe` next to the tray — the folder was not copied entirely |
+| Installation does not work | The UAC prompt was declined; repeat the menu item |
+| Sensors are there, RPM does not change | Expected for 3-pin fans and for channels other than 0 |

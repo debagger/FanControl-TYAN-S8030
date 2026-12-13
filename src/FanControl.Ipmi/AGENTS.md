@@ -1,99 +1,99 @@
-# FanControl.Ipmi — транспорт и протокол
+# FanControl.Ipmi — transport and protocol
 
 ## Purpose
 
-Единственное место, которое знает, как разговаривать с BMC этой платы. Содержит
-транспорт in-band IPMI, OEM-привод скважности, чтение датчиков через CIM-провайдер
-и чтение системного журнала событий BMC (SEL).
+The only place that knows how to talk to this board's BMC. Contains the
+in-band IPMI transport, the OEM duty driver, sensor reading through the CIM provider,
+and reading of the BMC system event log (SEL).
 
 ## Ownership
 
-Владеет форматом запросов, кодами завершения, приведением единиц и всеми эмпирическими
-особенностями прошивки. Не владеет политикой регулирования — она в `Core`.
+Owns the request format, completion codes, unit conversion, and all empirical
+quirks of the firmware. Does not own the regulation policy — it is in `Core`.
 
 ## Local Contracts
 
-Все пункты проверены на живой плате (BMC 6.02) и не являются предположениями.
+All items are verified on the live board (BMC 6.02) and are not assumptions.
 
-- Транспорт: `root\wmi:Microsoft_IPMI`, метод `RequestResponse`.
-  **`ResponseData[0]` — completion code**, данные начинаются с индекса 1.
-- Экземпляр WMI-класса создаётся один раз и переиспользуется; доступ сериализован
-  блокировкой, потому что KCS — единственный канал.
-- OEM-команда управления: NetFn `0x2E`, Cmd `0x44`, нагрузка **ровно 6 байт**:
-  `FD 19 00 <канал> 01 <скважность>`. Первые три байта — ID производителя `0x0019FD`
-  в little-endian. Любая другая длина → `0xC7`.
-- Скважность `0xFF` («авто») отвергается с `0xCC`. **Возврата управления прошивке не существует.**
-- `Get SDR` — это `0x0A/0x23`; стандартная `0x21` на этой прошивке отвечает `0xC7`.
-  Не «исправлять» на `0x21`.
-- Системный журнал событий (SEL), NetFn `0x0A`: `Get SEL Info` `0x40`,
+- Transport: `root\wmi:Microsoft_IPMI`, method `RequestResponse`.
+  **`ResponseData[0]` is the completion code**, data starts at index 1.
+- The WMI class instance is created once and reused; access is serialized by
+  a lock, because KCS is the only channel.
+- OEM control command: NetFn `0x2E`, Cmd `0x44`, payload **exactly 6 bytes**:
+  `FD 19 00 <channel> 01 <duty>`. The first three bytes are the manufacturer ID `0x0019FD`
+  in little-endian. Any other length → `0xC7`.
+- Duty `0xFF` ("auto") is rejected with `0xCC`. **Returning control to the firmware does not exist.**
+- `Get SDR` is `0x0A/0x23`; the standard `0x21` on this firmware answers `0xC7`.
+  Do not "fix" it to `0x21`.
+- System event log (SEL), NetFn `0x0A`: `Get SEL Info` `0x40`,
   `Get SEL Allocation Info` `0x41`, `Reserve SEL` `0x42`, `Get SEL Entry` `0x43`,
-  `Get SEL Time` `0x48`. Команды только чтения; `Clear`/`Delete`/`Add`/`Set SEL Time`
-  в проекте не используются.
-- `Get SEL Entry`: запрос **ровно 6 байт** — бронь(2)=`0000h` + ID записи(2) + смещение(1)
-  + количество байт(1); длины 5/7/8/9 → `0xC7`. Количество `0x00` возвращает пустую запись
-  (приходит только ID следующей), `0xFF` — всю 16-байтовую запись. Бронь не нужна для
-  смещения 0 и обязательна для ненулевого (без неё `0xC5`). ID `0000h` — первая запись,
-  `FFFFh` — последняя; «ID следующей записи» в ответе равен `FFFFh`, когда журнал закончился.
-- Запись SEL (16 байт, 1-индексация): 1–2 ID записи, 3 тип записи (0x02 — системная),
-  4–7 метка времени (32-битные секунды), 8 генератор (0x20 — адрес BMC), 9 зарезервировано
-  (0x00), 10 версия формата сообщений событий (0x04 — IPMI v2.0), 11 тип сенсора,
-  12 номер сенсора, 13 направление/тип события, 14–16 данные события. Константа `0x04`
-  на байте 10 — **версия формата, а не тип сенсора**; границы «тип/номер/данные» сверены
-  с SDR-дампом платы и колонкой данных события отчёта AIDA64.
-- Часы BMC **хранят локальное настенное время хоста как эпоху UTC**: сырые секунды
-  форматируются как UTC без арифметической поправки; прибавление смещения сдвигает все
-  метки. Записи раньше 2000-03-01 — эпоха неустановленных часов BMC (время недостоверно).
-- Event-only сенсоры этой платы (номера 0xD0–0xDF по SDR-дампу): SEL_Status (0xD1),
-  ACPI_Power_State (0xD3), Button_Status (0xD4), Pwr_Unit_Status (0xD8) и другие — имена
-  и описания в `SelEventDecoder`; аналоговые сенсоры подписываются типом и номером.
-- Декодирование сверено с отчётом AIDA64 построчно (замер 2026-12-07, диапазоны записей
-  0x0044–0x005C, 0x017F–0x019C, 0x03F5–0x03FA): пороговые события (класс 01h, смещение —
-  биты 3:0 байта данных 1, DMTF DSP0244 таблица 33: 09h — верхний критический, рост)
-  соответствуют «Hi Crit Thresh» / «HiC Thresh OK now» AIDA; кнопки (00h — питание,
-  02h — сброс); ACPI (00h — S0/G0, 05h — S4/S5 soft-off, у AIDA «S5/G2»); Power Unit
-  (04h — восстановление AC, снятие). Класс события — биты 6:0 байта направления/типа
-  (01h пороговое, 6Fh датчик-специфичное, 70h–7Fh OEM).
-- Источник записи: генератор 0x20 — BMC (сверен с Get Device ID); прочие генераторы
-  показываются шестнадцатеричным видом («0041» — события системного ПО).
-- Типы сенсоров 1Fh — OS Boot (смещения 00–03: загрузка завершена A:/C:/PXE/диагностическая,
-  DMTF DSP0244 §5.17) и 20h — OS Critical Stop (последовательность Table 42-3 1D–22).
-- Ограничения декодирования (задокументированы): спутниковые OEM-записи генератора 0x37
-  (у AIDA «OEM Event 37 01», отображаются строкой-продолжением с 6 байтами данных) имеют
-  OEM-разметку вне стандартной 16-байтовой записи — показываются исходными байтами;
-  расширенные OEM-данные таких записей не декодируются.
-- Подписи сенсоров и пороги: декодер принимает необязательный снимок CIM-чтения
-  (`SensorReading` — Core): имя аналогового сенсора берётся из снимка с той же очисткой,
-  что и в веб-слое (отбросить «(x.y.z)», отбросить хвост «_Value», подчёркивания в
-  пробелы — правило намеренно продублировано: слои не зависят друг от друга); значения
-  порогов — `CriticalHigh`/`CriticalLow` для смещений 08h/09h и 02h/03h; для прочих
-  порогов значение в снимке отсутствует — текст без значения. Формулировка порога:
-  «верхний критический порог (50 °C) — сработал/снят». Сенсора нет в снимке — запасной
-  вид «тип 0xNN номер».
-- Один вызов KCS на этой плате занимает ~75 мс (WMI + IPMIDrv + KCS): чтение журнала из
-  ~2000 записей — минуты. Чтение порционное и не должно блокировать цикл регулирования:
-  блокировка транспорта берётся на каждый вызов, между записями цикл «дышит».
-- Датчики: `root\hardware:CIM_NumericSensor`, `value = CurrentReading * 10^UnitModifier`;
-  пороги приходят в тех же сырых единицах и масштабируются тем же множителем.
-- Коды единиц: `2` = °C, `19` = RPM, `5` = В, `7` = Вт.
-- Обороты: `RPM = тики * 138`. Число сенсора берётся из `DeviceID` (первый компонент,
-  десятичный): `0x60` = `CPU_FAN`, `0x61` = `SYS_FAN_1`.
-- Требуется elevated-токен или `LocalSystem`: без него CIM-провайдер пуст, а `0xCA2` недоступен.
+  `Get SEL Time` `0x48`. Read-only commands; `Clear`/`Delete`/`Add`/`Set SEL Time`
+  are not used in the project.
+- `Get SEL Entry`: request **exactly 6 bytes** — reservation(2)=`0000h` + record ID(2) + offset(1)
+  + byte count(1); lengths 5/7/8/9 → `0xC7`. Count `0x00` returns an empty record
+  (only the next ID comes), `0xFF` — the whole 16-byte record. Reservation is not needed for
+  offset 0 and is required for nonzero (without it `0xC5`). ID `0000h` is the first record,
+  `FFFFh` is the last; the "next record ID" in the response equals `FFFFh` when the log is exhausted.
+- SEL record (16 bytes, 1-indexed): 1–2 record ID, 3 record type (0x02 — system),
+  4–7 timestamp (32-bit seconds), 8 generator (0x20 — BMC address), 9 reserved
+  (0x00), 10 event message format version (0x04 — IPMI v2.0), 11 sensor type,
+  12 sensor number, 13 event direction/type, 14–16 event data. The constant `0x04`
+  at byte 10 is **the format version, not the sensor type**; the "type/number/data" boundaries were cross-checked
+  against the board's SDR dump and the AIDA64 report's event data column.
+- The BMC clock **stores the host's local wall-clock time as a UTC epoch**: the raw seconds
+  are formatted as UTC without arithmetic correction; adding the offset shifts all
+  labels. Records earlier than 2000-03-01 are from the era of unset BMC clocks (time unreliable).
+- Event-only sensors of this board (numbers 0xD0–0xDF per the SDR dump): SEL_Status (0xD1),
+  ACPI_Power_State (0xD3), Button_Status (0xD4), Pwr_Unit_Status (0xD8) and others — names
+  and descriptions in `SelEventDecoder`; analog sensors are labeled by type and number.
+- Decoding was cross-checked line-by-line against the AIDA64 report (measured 2026-12-07, record ranges
+  0x0044–0x005C, 0x017F–0x019C, 0x03F5–0x03FA): threshold events (class 01h, offset —
+  bits 3:0 of data byte 1, DMTF DSP0244 table 33: 09h — upper critical, rising)
+  match AIDA's "Hi Crit Thresh" / "HiC Thresh OK now"; buttons (00h — power,
+  02h — reset); ACPI (00h — S0/G0, 05h — S4/S5 soft-off, AIDA's "S5/G2"); Power Unit
+  (04h — AC restoration, removal). Event class — bits 6:0 of the direction/type
+  byte (01h threshold, 6Fh sensor-specific, 70h–7Fh OEM).
+- Record source: generator 0x20 is BMC (cross-checked with Get Device ID); other generators
+  are shown in hexadecimal form ("0041" — system software events).
+- Sensor types 1Fh — OS Boot (offsets 00–03: boot completed A:/C:/PXE/diagnostic,
+  DMTF DSP0244 §5.17) and 20h — OS Critical Stop (sequence Table 42-3 1D–22).
+- Decoding limitations (documented): satellite OEM records of generator 0x37
+  (AIDA's "OEM Event 37 01", displayed as a continuation line with 6 data bytes) have
+  OEM layout outside the standard 16-byte record — shown as raw bytes;
+  extended OEM data of such records is not decoded.
+- Sensor labels and thresholds: the decoder accepts an optional CIM reading snapshot
+  (`SensorReading` — Core): the analog sensor name is taken from the snapshot with the same cleanup
+  as in the web layer (drop "(x.y.z)", drop the "_Value" suffix, underscores to
+  spaces — the rule is intentionally duplicated: the layers do not depend on each other); threshold
+  values are `CriticalHigh`/`CriticalLow` for offsets 08h/09h and 02h/03h; for other
+  thresholds the value is absent from the snapshot — text without a value. Threshold phrasing:
+  "upper critical threshold (50 °C) — triggered/cleared". If the sensor is not in the snapshot — the fallback
+  form "type 0xNN number".
+- One KCS call on this board takes ~75 ms (WMI + IPMIDrv + KCS): reading a log of
+  ~2000 records takes minutes. Reading is chunked and must not block the regulation loop:
+  the transport lock is taken per call, the loop "breathes" between records.
+- Sensors: `root\hardware:CIM_NumericSensor`, `value = CurrentReading * 10^UnitModifier`;
+  thresholds arrive in the same raw units and are scaled by the same multiplier.
+- Unit codes: `2` = °C, `19` = RPM, `5` = V, `7` = W.
+- RPM: `RPM = ticks * 138`. The sensor number is taken from `DeviceID` (first component,
+  decimal): `0x60` = `CPU_FAN`, `0x61` = `SYS_FAN_1`.
+- An elevated token or `LocalSystem` is required: without it the CIM provider is empty and `0xCA2` is unavailable.
 
 ## Work Guidance
 
-- Новый путь записи в BMC добавляется только после проверки соответствующего чтения
-  и с прогоном на канале `0xFF` для подтверждения формата.
-- Магические байты и коды завершения держать именованными константами, а не литералами
-  в коде команд.
-- Не выбрасывать исключение на ненулевой completion code: отказ BMC — это данные,
-  которые вызывает вызывающий код (канал может быть неуправляемым).
-- CIM-провайдер опрашивается целиком (51 датчик); частичные выборки через WQL не нужны
-  и медленнее из-за накладных расходов.
+- A new BMC write path is added only after verifying the corresponding read
+  and with a run on channel `0xFF` to confirm the format.
+- Keep magic bytes and completion codes as named constants, not literals
+  in command code.
+- Do not throw on a nonzero completion code: a BMC rejection is data
+  that the calling code triggers (the channel may be uncontrolled).
+- The CIM provider is polled in full (51 sensors); partial WQL queries are unnecessary
+  and slower due to overhead.
 
 ## Verification
 
 ```powershell
-# требуется администратор
+# administrator required
 src\FanControl.Cli\bin\Release\net10.0-windows\FanControl.Cli.exe devid
 src\FanControl.Cli\bin\Release\net10.0-windows\FanControl.Cli.exe sensors fan
 tools\verify-cli.ps1
@@ -101,4 +101,4 @@ tools\verify-cli.ps1
 
 ## Child DOX Index
 
-Нет дочерних документов.
+No child documents.

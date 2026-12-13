@@ -27,12 +27,12 @@ internal static class Program
         }
         catch (IpmiUnavailableException ex)
         {
-            Console.Error.WriteLine($"IPMI недоступен: {ex.Message}");
+            Console.Error.WriteLine($"IPMI unavailable: {ex.Message}");
             return 3;
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"Ошибка: {ex.Message}");
+            Console.Error.WriteLine($"Error: {ex.Message}");
             return 2;
         }
     }
@@ -45,7 +45,7 @@ internal static class Program
 
         if (id is null)
         {
-            Console.Error.WriteLine($"Get Device ID не выполнен: {response.Describe()} (0x{response.CompletionCode:X2})");
+            Console.Error.WriteLine($"Get Device ID failed: {response.Describe()} (0x{response.CompletionCode:X2})");
             return 1;
         }
 
@@ -75,7 +75,7 @@ internal static class Program
 
         if (readings.Count == 0)
         {
-            Console.Error.WriteLine("Датчики не получены. Нужны права администратора, иначе CIM-провайдер IPMI пуст.");
+            Console.Error.WriteLine("No sensors read. Administrator rights are required, otherwise the IPMI CIM provider is empty.");
             return 1;
         }
 
@@ -86,7 +86,7 @@ internal static class Program
             _ => readings,
         };
 
-        Console.WriteLine($"{"ДАТЧИК",-32} {"ЗНАЧЕНИЕ",12}  {"ЕД",-4} {"КРИТ",-10} №");
+        Console.WriteLine($"{"SENSOR",-32} {"VALUE",12}  {"UNIT",-4} {"CRIT",-10} No");
         Console.WriteLine(new string('-', 78));
 
         foreach (var reading in selected.OrderBy(r => r.Kind).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase))
@@ -103,7 +103,7 @@ internal static class Program
     {
         if (args.Length < 3 || !int.TryParse(args[1], out var channel) || !int.TryParse(args[2], out var duty))
         {
-            Console.Error.WriteLine("Использование: FanControl.Cli set <канал 0..5> <скважность 0..100>");
+            Console.Error.WriteLine("Usage: FanControl.Cli set <channel 0..5> <duty 0..100>");
             return 1;
         }
 
@@ -111,7 +111,7 @@ internal static class Program
         var actuator = new OemFanActuator(transport);
         var result = actuator.SetDuty(channel, duty);
 
-        Console.WriteLine($"канал {result.Channel} -> {result.DutyPercent}%  CC=0x{result.CompletionCode:X2}  {Describe(result)}");
+        Console.WriteLine($"channel {result.Channel} -> {result.DutyPercent}%  CC=0x{result.CompletionCode:X2}  {Describe(result)}");
         return result.IsSuccess ? 0 : 1;
     }
 
@@ -119,7 +119,7 @@ internal static class Program
     {
         if (args.Length < 2 || !int.TryParse(args[1], out var duty))
         {
-            Console.Error.WriteLine("Использование: FanControl.Cli all <скважность 0..100>");
+            Console.Error.WriteLine("Usage: FanControl.Cli all <duty 0..100>");
             return 1;
         }
 
@@ -130,7 +130,7 @@ internal static class Program
         foreach (var channel in profile.Channels)
         {
             var result = actuator.SetDuty(channel.Channel, duty);
-            Console.WriteLine($"{channel.Header,-12} канал {channel.Channel} -> {duty,3}%  CC=0x{result.CompletionCode:X2}  {Describe(result)}");
+            Console.WriteLine($"{channel.Header,-12} channel {channel.Channel} -> {duty,3}%  CC=0x{result.CompletionCode:X2}  {Describe(result)}");
         }
 
         return 0;
@@ -151,22 +151,22 @@ internal static class Program
                 var info = SelInfo.Parse(infoResponse);
                 if (info is null)
                 {
-                    Console.Error.WriteLine($"Get SEL Info не выполнен: {infoResponse.Describe()} (0x{infoResponse.CompletionCode:X2})");
+                    Console.Error.WriteLine($"Get SEL Info failed: {infoResponse.Describe()} (0x{infoResponse.CompletionCode:X2})");
                     return 1;
                 }
 
-                Console.WriteLine($"Версия SEL        : 0x{info.Version:X2}");
-                Console.WriteLine($"Записей           : {info.EntryCount}");
-                Console.WriteLine($"Свободно, байт    : {info.FreeSpaceBytes}");
-                Console.WriteLine($"Последняя запись  : {SelEventDecoder.FormatTimestamp(info.LastAddTimeSeconds)} (время BMC)");
-                Console.WriteLine($"Последняя очистка : {SelEventDecoder.FormatTimestamp(info.LastDeleteTimeSeconds)} (время BMC)");
+                Console.WriteLine($"SEL version       : 0x{info.Version:X2}");
+                Console.WriteLine($"Records           : {info.EntryCount}");
+                Console.WriteLine($"Free space, bytes : {info.FreeSpaceBytes}");
+                Console.WriteLine($"Last record       : {SelEventDecoder.FormatTimestamp(info.LastAddTimeSeconds)} (BMC time)");
+                Console.WriteLine($"Last clear        : {SelEventDecoder.FormatTimestamp(info.LastDeleteTimeSeconds)} (BMC time)");
 
                 var timeResponse = reader.GetSelTime();
                 if (timeResponse.IsSuccess && timeResponse.Data.Length >= 4)
                 {
                     var d = timeResponse.Data;
                     var bmcTime = (uint)d[0] | ((uint)d[1] << 8) | ((uint)d[2] << 16) | ((uint)d[3] << 24);
-                    Console.WriteLine($"Часы BMC          : {SelEventDecoder.FormatTimestamp(bmcTime)} (локальное настенное время как эпоха UTC)");
+                    Console.WriteLine($"BMC clock         : {SelEventDecoder.FormatTimestamp(bmcTime)} (local wall-clock time as UTC epoch)");
                 }
 
                 return 0;
@@ -179,15 +179,15 @@ internal static class Program
 
                 if (!result.IsSuccess && result.Records.Count == 0)
                 {
-                    Console.Error.WriteLine($"Чтение SEL не выполнено: {DescribeSelCode(result.CompletionCode)} (0x{result.CompletionCode:X2})");
+                    Console.Error.WriteLine($"SEL read failed: {DescribeSelCode(result.CompletionCode)} (0x{result.CompletionCode:X2})");
                     return 1;
                 }
 
-                Console.WriteLine($"{"№",5}  {"ВРЕМЯ BMC",20}  {"СЕНСОР",-22}  {"СОБЫТИЕ",-34}  ДАННЫЕ");
+                Console.WriteLine($"{"No",5}  {"BMC TIME",20}  {"SENSOR",-22}  {"EVENT",-34}  DATA");
                 Console.WriteLine(new string('-', 100));
 
-                // Имена сенсоров и пороги — из живого снимка CIM-датчиков; один обход,
-                // без циклов и таймеров. При недоступности CIM — подписи по типу и номеру.
+                // Sensor names and thresholds come from a live snapshot of CIM sensors; one pass,
+                // no loops and no timers. When CIM is unavailable — labels by type and number.
                 IReadOnlyDictionary<int, SensorReading> readings = new Dictionary<int, SensorReading>();
                 try
                 {
@@ -209,58 +209,58 @@ internal static class Program
                 }
 
                 Console.WriteLine(result.AtEnd
-                    ? $"Показаны все записи ({result.Records.Count}). Записи со «*» — эпоха неустановленных часов BMC."
-                    : $"Показано {result.Records.Count} из {count}; продолжение — с записи {result.NextRecordId}. Записи со «*» — эпоха неустановленных часов BMC.");
+                    ? $"All records shown ({result.Records.Count}). Records with \"*\" are from the era of unset BMC clocks."
+                    : $"Shown {result.Records.Count} of {count}; continuation starts at record {result.NextRecordId}. Records with \"*\" are from the era of unset BMC clocks.");
                 return 0;
             }
 
             default:
-                Console.Error.WriteLine("Использование: FanControl.Cli sel [info|list N]");
+                Console.Error.WriteLine("Usage: FanControl.Cli sel [info|list N]");
                 return 1;
         }
     }
 
     private static string DescribeSelCode(byte code) => code switch
     {
-        0x00 => "успех",
-        0xC1 => "команда не поддерживается",
-        0xC5 => "неверная бронь",
-        0xC7 => "неверная длина запроса",
-        0xC9 => "параметр вне диапазона",
-        0xCB => "запись не найдена",
-        _ => "отказ BMC",
+        0x00 => "success",
+        0xC1 => "command not supported",
+        0xC5 => "invalid reservation",
+        0xC7 => "invalid request length",
+        0xC9 => "parameter out of range",
+        0xCB => "record not found",
+        _ => "BMC rejection",
     };
 
     private static string Describe(FanWriteResult result) => result.CompletionCode switch
     {
-        0x00 => "принято",
-        0xC7 => "неверная длина запроса",
-        0xC9 => "параметр вне диапазона",
-        0xCC => "неверное поле запроса (канал/значение)",
-        0xC1 => "команда не поддерживается",
-        _ => "отказ BMC",
+        0x00 => "accepted",
+        0xC7 => "invalid request length",
+        0xC9 => "parameter out of range",
+        0xCC => "invalid request field (channel/value)",
+        0xC1 => "command not supported",
+        _ => "BMC rejection",
     };
 
     private static int Help()
     {
         Console.WriteLine("""
-            FanControl CLI - диагностика каналов вентиляторов TYAN S8030
+            FanControl CLI - TYAN S8030 fan channel diagnostics
 
-              devid              сведения о BMC (прошивка, версия IPMI, число записей SDR)
-              sensors [temp|fan] показания датчиков (по умолчанию все)
-              sel [info|list N]  журнал событий BMC (SEL): сводка или список записей
-              set <ch> <pct>     задать скважность на канале 0..5
-              all <pct>          задать скважность на всех каналах профиля
+              devid              BMC info (firmware, IPMI version, SDR record count)
+              sensors [temp|fan] sensor readings (all by default)
+              sel [info|list N]  BMC event log (SEL): summary or record list
+              set <ch> <pct>     set duty on channel 0..5
+              all <pct>          set duty on all profile channels
 
-            Требуются права администратора.
-            Помните: на этой прошивке нет режима "авто" - вернуть управление BMC нельзя.
+            Administrator rights are required.
+            Remember: this firmware has no "auto" mode - control cannot be returned to the BMC.
             """);
         return 0;
     }
 
     private static int Unknown(string command)
     {
-        Console.Error.WriteLine($"Неизвестная команда: {command}");
+        Console.Error.WriteLine($"Unknown command: {command}");
         Help();
         return 1;
     }

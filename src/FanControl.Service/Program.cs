@@ -8,8 +8,8 @@ using Microsoft.Extensions.Hosting.WindowsServices;
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,
-    // Под SCM рабочий каталог — C:\Windows\System32, поэтому корень содержимого
-    // обязан следовать за exe, иначе не найдутся wwwroot и appsettings.json.
+    // Under the SCM the working directory is C:\Windows\System32, so the content root
+    // must follow the exe, otherwise wwwroot and appsettings.json won't be found.
     ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null,
 });
 
@@ -17,45 +17,45 @@ builder.Host.UseWindowsService();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
-// Только петля: это локальная административная поверхность, а не сетевой сервис.
+// Loopback only: this is a local administrative surface, not a network service.
 builder.WebHost.UseUrls("http://127.0.0.1:5080");
 
 builder.Services.AddSingleton<IpmiAccessor>();
 builder.Services.AddSingleton<CimSensorSource>();
 builder.Services.AddSingleton<SensorSampler>();
 
-// История показаний сенсоров. TimeProvider включён в базовый фреймворк с .NET 8,
-// пакеты не нужны. Фабрика стора — у конструктора есть необязательный каталог
-// (паттерн SettingsStore). Hosted-регистрация ЯВНО переиспользует singleton:
-// AddHostedService<SensorHistoryStore>() зарегистрировала бы отдельный descriptor
-// IHostedService -> T, и второй инстанс стора создался бы при любом порядке
-// регистраций — ring-данные разъехались бы между endpoint'ом и фоновым циклом.
+// Sensor reading history. TimeProvider is part of the base framework since .NET 8,
+// no packages needed. The store factory — the constructor takes an optional directory
+// (SettingsStore pattern). The hosted registration EXPLICITLY reuses the singleton:
+// AddHostedService<SensorHistoryStore>() would register a separate descriptor
+// IHostedService -> T, and a second store instance would be created under any
+// registration order — ring data would diverge between the endpoint and the background loop.
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => new SensorHistoryStore(
     sp.GetRequiredService<ILogger<SensorHistoryStore>>(),
     sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SensorHistoryStore>());
 
-// Журнал SEL в памяти: синглтон-фабрика (фабрика транспорта, наблюдатели — пустой набор
-// до системы оповещений), hosted-регистрация ЯВНО переиспользует тот же инстанс:
-// AddHostedService<SelJournalCache>() создала бы второй экземпляр и память разъехалась
-// между эндпоинтом и фоновым циклом (урок SensorHistoryStore).
+// SEL journal in memory: singleton factory (transport factory, watchers — an empty set
+// until a notification system appears), the hosted registration EXPLICITLY reuses the same instance:
+// AddHostedService<SelJournalCache>() would create a second instance and the memory would diverge
+// between the endpoint and the background loop (SensorHistoryStore lesson).
 builder.Services.AddSingleton(sp => new SelJournalCache(
     () => sp.GetRequiredService<IpmiAccessor>().TryGetTransport(),
     sp.GetRequiredService<ILogger<SelJournalCache>>(),
     sp.GetServices<ISelJournalWatcher>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SelJournalCache>());
 
-// Через фабрику, а не AddSingleton<T>(): у конструктора есть необязательный каталог,
-// а встроенный контейнер не умеет подставлять значения по умолчанию.
+// Via a factory, not AddSingleton<T>(): the constructor takes an optional directory,
+// and the built-in container cannot substitute default values.
 builder.Services.AddSingleton(sp => new SettingsStore(sp.GetRequiredService<ILogger<SettingsStore>>()));
 
 builder.Services.AddSingleton<RegulationRuntime>();
 builder.Services.AddSingleton<ChannelProbe>();
 
-// BoardProfile обязан быть в DI: /api/profile принимает его как параметр, а любой
-// незарегистрированный сложный параметр minimal API трактует как тело запроса и
-// роняет построение ВСЕЙ таблицы маршрутов — тогда 500 отвечают все эндпоинты.
+// BoardProfile must be in DI: /api/profile takes it as a parameter, and any
+// unregistered complex parameter is treated by minimal API as the request body and
+// breaks construction of the ENTIRE route table — then all endpoints answer 500.
 builder.Services.AddSingleton(BoardProfile.TyanS8030());
 
 builder.Services.AddHostedService<RegulationLoop>();
@@ -93,25 +93,25 @@ app.MapGet("/api/info", (IpmiAccessor ipmi) =>
 
 app.MapGet("/api/sensors", (SensorSampler sampler) =>
 {
-    // Отдаём последний снимок: перечисление CIM-провайдера занимает секунды, и делать
-    // его на каждый HTTP-запрос нельзя — параллельные запросы накладываются и висят.
+    // Serve the last snapshot: CIM provider enumeration takes seconds, and doing
+    // it on every HTTP request is not allowed — parallel requests overlap and hang.
     var readings = sampler.Get(TimeSpan.FromSeconds(30));
 
     return readings.Count == 0
-        ? Results.Problem(detail: "BMC не вернул ни одного датчика", title: "Нет данных", statusCode: 503)
+        ? Results.Problem(detail: "BMC returned no sensors", title: "No data", statusCode: 503)
         : Results.Ok(readings);
 });
 
 app.MapGet("/api/history", (string? from, string? to, int? interval, string? sensors, SensorHistoryStore history) =>
 {
-    // from/to биндятся как строки и парсятся вручную: типизированный DateTimeOffset?
-    // биндер дедуктит локальную зону, и момент «без смещения» уже не отличить.
+    // from/to are bound as strings and parsed manually: a typed DateTimeOffset?
+    // binder deduces the local zone, and a moment "without offset" can no longer be told apart.
     var (query, error) = HistoryQueryResolver.Parse(from, to, interval, DateTimeOffset.Now);
     if (query is null)
-        return Results.Problem(detail: error ?? "Некорректный запрос", title: "Некорректный запрос", statusCode: 400);
+        return Results.Problem(detail: error ?? "Invalid request", title: "Invalid request", statusCode: 400);
 
-    // Фильтр id применяется по реестру стора: неизвестные id игнорируются,
-    // ответ остаётся 200. Пустой параметр — все известные сенсоры.
+    // The id filter is applied against the store registry: unknown ids are ignored,
+    // the response stays 200. An empty parameter — all known sensors.
     IReadOnlyList<string>? ids = null;
     if (!string.IsNullOrWhiteSpace(sensors))
         ids = sensors.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -126,8 +126,8 @@ app.MapGet("/api/history", (string? from, string? to, int? interval, string? sen
         [.. result.Series.Select(s => new HistorySeriesDto(s.Id, s.Points))]));
 });
 
-// Журнал событий BMC — из памяти службы (SelJournalCache): без обращений к KCS в
-// request-пути; наполнение и опрос новых записей — фоновый цикл кэша.
+// BMC event log — from the service memory (SelJournalCache): no KCS calls in the
+// request path; filling and polling for new records — the cache's background loop.
 app.MapGet("/api/sel/info", (SelJournalCache cache) =>
 {
     var snap = cache.Snapshot();
@@ -151,8 +151,8 @@ app.MapGet("/api/sel/entries", (SelJournalCache cache, SensorSampler sampler, in
     var snap = cache.Snapshot();
     var records = cache.Slice(IpmiSelReader.FirstRecordId, count);
 
-    // Имена сенсоров и пороги — из живого снимка CIM-датчиков (снимок обычно свежее
-    // периода опроса, блокирующего обхода нет); кэш журнала хранит сырые записи.
+    // Sensor names and thresholds come from a live CIM sensor snapshot (the snapshot is usually
+    // fresher than the poll interval, no blocking traversal); the journal cache stores raw records.
     var readings = SelReadingsBySensorNumber(sampler.Get(TimeSpan.FromSeconds(10)));
 
     var entries = records
@@ -223,21 +223,21 @@ app.MapGet("/api/status", (SettingsStore store, RegulationRuntime runtime) =>
 
 app.MapPost("/api/fans/{channel:int}", (int channel, int? duty, SettingsStore store, IpmiAccessor ipmi) =>
 {
-    if (duty is null) return Results.BadRequest("Параметр duty обязателен (0..100).");
+    if (duty is null) return Results.BadRequest("Parameter duty is required (0..100).");
 
     var fan = store.Current.Fans.FirstOrDefault(f => f.Channel == channel);
-    if (fan is null) return Results.BadRequest($"Неизвестный канал {channel}.");
+    if (fan is null) return Results.BadRequest($"Unknown channel {channel}.");
 
-    // Авторегулирование выключает ручное управление для этого вентилятора:
-    // иначе пользователь и служба перебивали бы друг друга каждые две секунды.
+    // Auto-regulation disables manual control for this fan:
+    // otherwise the user and the service would override each other every two seconds.
     if (fan.IsAuto)
     {
         return Results.BadRequest(
-            $"Канал {channel} ({fan.Header}) под авторегулированием. Уберите источники температуры в настройках, чтобы управлять вручную.");
+            $"Channel {channel} ({fan.Header}) is under auto-regulation. Remove the temperature sources in settings to control manually.");
     }
 
     var transport = ipmi.TryGetTransport();
-    if (transport is null) return Results.Problem(detail: ipmi.Error, title: "IPMI недоступен", statusCode: 503);
+    if (transport is null) return Results.Problem(detail: ipmi.Error, title: "IPMI unavailable", statusCode: 503);
 
     try
     {
@@ -253,10 +253,10 @@ app.MapPost("/api/fans/{channel:int}", (int channel, int? duty, SettingsStore st
 
 app.MapPost("/api/fans/all", (int? duty, SettingsStore store, IpmiAccessor ipmi) =>
 {
-    if (duty is null) return Results.BadRequest("Параметр duty обязателен (0..100).");
+    if (duty is null) return Results.BadRequest("Parameter duty is required (0..100).");
 
     var transport = ipmi.TryGetTransport();
-    if (transport is null) return Results.Problem(detail: ipmi.Error, title: "IPMI недоступен", statusCode: 503);
+    if (transport is null) return Results.Problem(detail: ipmi.Error, title: "IPMI unavailable", statusCode: 503);
 
     var actuator = new OemFanActuator(transport);
     var results = store.Current.Fans
@@ -274,13 +274,13 @@ app.MapPost("/api/fans/all", (int? duty, SettingsStore store, IpmiAccessor ipmi)
 app.MapPost("/api/channels/{channel:int}/probe", async (int channel, SettingsStore store, ChannelProbe probe) =>
 {
     var fan = store.Current.Fans.FirstOrDefault(f => f.Channel == channel);
-    if (fan is null) return Results.BadRequest($"Неизвестный канал {channel}.");
+    if (fan is null) return Results.BadRequest($"Unknown channel {channel}.");
 
-    // В авторежиме цикл перебивал бы уставку во время проверки.
+    // In auto mode the loop would override the setpoint during the check.
     if (fan.IsAuto)
     {
         return Results.BadRequest(
-            $"Канал {channel} ({fan.Header}) под авторегулированием: переведите его в ручной режим перед проверкой.");
+            $"Channel {channel} ({fan.Header}) is under auto-regulation: switch it to manual mode before probing.");
     }
 
     try
@@ -294,16 +294,16 @@ app.MapPost("/api/channels/{channel:int}/probe", async (int channel, SettingsSto
     }
     catch (IpmiUnavailableException ex)
     {
-        return Results.Problem(detail: ex.Message, title: "IPMI недоступен", statusCode: 503);
+        return Results.Problem(detail: ex.Message, title: "IPMI unavailable", statusCode: 503);
     }
 });
 
 app.MapFallbackToFile("index.html");
 
-app.Logger.LogInformation("FanControl Service запущен на http://127.0.0.1:5080");
+app.Logger.LogInformation("FanControl Service started at http://127.0.0.1:5080");
 app.Run();
 
-/// <summary>Живой снимок CIM-датчиков по номеру сенсора — для подписей записей SEL.</summary>
+/// <summary>Live CIM sensor snapshot by sensor number — for SEL record labels.</summary>
 static IReadOnlyDictionary<int, SensorReading> SelReadingsBySensorNumber(
     IReadOnlyList<SensorReading> readings) =>
     readings

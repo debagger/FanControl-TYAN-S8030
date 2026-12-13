@@ -3,20 +3,20 @@ using FanControl.Ipmi;
 
 namespace FanControl.Service;
 
-/// <summary>Итог проверки канала.</summary>
+/// <summary>Result of a channel check.</summary>
 public sealed record ProbeResult(FanCapability Capability, int? RpmHigh, int? RpmLow, string Message);
 
 /// <summary>
-/// Проверяет, реагирует ли вентилятор на скважность.
+/// Checks whether the fan reacts to duty.
 /// <para>
-/// Плата не сообщает, что подключено к разъёму. 3-контактный вентилятор питается
-/// напряжением и на ШИМ не отвечает, поэтому единственный достоверный признак —
-/// изменить скважность и посмотреть на тахометр.
+/// The board does not report what is plugged into the header. A 3-pin fan is powered
+/// by voltage and does not respond to PWM, so the only reliable sign is
+/// to change the duty and watch the tachometer.
 /// </para>
 /// <para>
-/// Проверка шумная и занимает около двадцати секунд, поэтому запускается только
-/// вручную и только для канала в ручном режиме: в авторежиме цикл перебивал бы уставку.
-/// В конце восстанавливается сохранённая ручная скважность.
+/// The check is noisy and takes about twenty seconds, so it runs only
+/// manually and only for a channel in manual mode: in auto mode the loop would override the setpoint.
+/// At the end the saved manual duty is restored.
 /// </para>
 /// </summary>
 public sealed class ChannelProbe(IpmiAccessor ipmi, SensorSampler sampler, ILogger<ChannelProbe> logger)
@@ -24,13 +24,13 @@ public sealed class ChannelProbe(IpmiAccessor ipmi, SensorSampler sampler, ILogg
     private const int HighDuty = 100;
     private const int LowDuty = 30;
 
-    /// <summary>Пауза после смены уставки: телеметрия оборотов отстаёт на 2–6 с.</summary>
+    /// <summary>Pause after a setpoint change: RPM telemetry lags by 2–6 s.</summary>
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(9);
 
     public async Task<ProbeResult> RunAsync(FanConfig fan, CancellationToken cancellationToken)
     {
         var transport = ipmi.TryGetTransport()
-            ?? throw new IpmiUnavailableException(ipmi.Error ?? "IPMI недоступен");
+            ?? throw new IpmiUnavailableException(ipmi.Error ?? "IPMI unavailable");
 
         var actuator = new OemFanActuator(transport);
 
@@ -44,7 +44,7 @@ public sealed class ChannelProbe(IpmiAccessor ipmi, SensorSampler sampler, ILogg
             return sensor is null ? null : (int)Math.Round(sensor.Value);
         }
 
-        logger.LogInformation("Проверка канала {Channel} ({Header})", fan.Channel, fan.Header);
+        logger.LogInformation("Channel check {Channel} ({Header})", fan.Channel, fan.Header);
 
         try
         {
@@ -62,25 +62,25 @@ public sealed class ChannelProbe(IpmiAccessor ipmi, SensorSampler sampler, ILogg
                     FanCapability.NoFan,
                     rpmHigh,
                     rpmLow,
-                    "Обороты не читаются: на канале нет вентилятора либо датчик не отвечает.");
+                    "RPM cannot be read: no fan on the channel or the sensor does not respond.");
             }
 
-            // Допуск 15 %: тахометр шумит, а 3-контактный вентилятор держит обороты
-            // практически неизменными.
+            // Tolerance 15 %: the tachometer is noisy, and a 3-pin fan keeps its RPM
+            // practically unchanged.
             var responded = rpmLow is not null && rpmLow <= rpmHigh * 0.85;
 
             return responded
                 ? new ProbeResult(FanCapability.Controllable, rpmHigh, rpmLow,
-                    $"Канал управляется: {rpmHigh} → {rpmLow} rpm при 100 → {LowDuty} %.")
+                    $"Channel is controllable: {rpmHigh} → {rpmLow} rpm at 100 → {LowDuty} %.")
                 : new ProbeResult(FanCapability.NotControllable, rpmHigh, rpmLow,
-                    $"Обороты не изменились ({rpmHigh} → {rpmLow} rpm): вероятно, 3-контактный вентилятор или ШИМ не подключён.");
+                    $"RPM did not change ({rpmHigh} → {rpmLow} rpm): probably a 3-pin fan or PWM is not connected.");
         }
         finally
         {
             var restore = Math.Clamp(fan.ManualPercent, 0, 100);
             var result = actuator.SetDuty(fan.Channel, restore);
             logger.LogInformation(
-                "Проверка канала {Channel} завершена, восстановлено {Duty}% (CC=0x{Code:X2})",
+                "Channel check {Channel} completed, restored {Duty}% (CC=0x{Code:X2})",
                 fan.Channel, restore, result.CompletionCode);
         }
     }

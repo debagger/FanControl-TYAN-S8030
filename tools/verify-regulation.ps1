@@ -38,7 +38,7 @@ try {
 catch { Log ("  PUT failed: " + $_.Exception.Message) }
 
 Log '--- sampling channel 0 every 12 s ---'
-Log '  время   duty   hottest  failsafe  причина'
+Log '  time    duty   hottest  failsafe  reason'
 for ($i = 0; $i -lt 8; $i++) {
     Start-Sleep -Seconds 12
     try {
@@ -57,7 +57,7 @@ if ($csv) {
     Log ("  file: " + $csv.FullName)
     Get-Content $csv.FullName -Tail 12 | ForEach-Object { Log ("  " + $_) }
 }
-else { Log '  журнал не найден' }
+else { Log '  log not found' }
 
 Log ''
 Log '--- settings file ---'

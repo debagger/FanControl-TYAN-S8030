@@ -1,21 +1,21 @@
 namespace FanControl.Service;
 
 /// <summary>
-/// Закрытый бакет истории: начало интервала и среднее значение каждого сенсора,
-/// попавшего в бакет.
+/// A closed history bucket: interval start and the average value of every sensor
+/// that fell into the bucket.
 /// </summary>
-/// <param name="StartMs">Начало бакета, выровненное по границе 10 с (мс эпохи, UTC).</param>
-/// <param name="Values">Среднее по сенсору (id -> значение); сенсоры, отсутствовавшие в снимках, отсутствуют и здесь.</param>
+/// <param name="StartMs">Bucket start, aligned to a 10 s boundary (epoch ms, UTC).</param>
+/// <param name="Values">Average per sensor (id -> value); sensors absent from the snapshots are absent here too.</param>
 public sealed record HistoryBucket(long StartMs, IReadOnlyDictionary<string, double> Values);
 
 /// <summary>
-/// Раскладка показаний по 10-секундным бакетам, выровненным по wall-clock
-/// (границы бакета — кратные 10 с моменты, а не «каждый N-й вызов»: при настраиваемом
-/// периоде такта 1–60 с счётчик вызовов давал бы дырявые или склеенные бакеты).
+/// Layout of readings into 10-second buckets aligned to wall-clock
+/// (bucket boundaries are multiples of 10 s, not "every Nth call": with a configurable
+/// tick period of 1–60 s a call counter would give holed or merged buckets).
 /// <para>
-/// Чистая логика без IO: время приходит снаружи. Снимок с одним таймстемпом целиком
-/// попадает в один бакет: пер-сенсорные метки времени перечисления CIM-провайдера
-/// (оно занимает секунды) размазали бы снимок по соседним бакетам.
+/// Pure logic without IO: time comes from outside. A snapshot with a single timestamp
+/// falls entirely into one bucket: per-sensor timestamps of the CIM provider enumeration
+/// (which takes seconds) would smear the snapshot across neighboring buckets.
 /// </para>
 /// </summary>
 public sealed class HistoryAggregator
@@ -26,13 +26,13 @@ public sealed class HistoryAggregator
     private long _openStartMs;
     private Dictionary<string, (double Sum, int Count)> _open = new();
 
-    /// <summary>Граница бакета, в который попадает момент (floor по 10 с).</summary>
+    /// <summary>Bucket boundary the moment falls into (floor to 10 s).</summary>
     public static long FloorToBucket(DateTimeOffset at) => at.ToUnixTimeMilliseconds() / BucketMs * BucketMs;
 
     /// <summary>
-    /// Добавить снимок. Возвращает бакет, закрытый наступлением новой границы, если
-    /// открытый бакет сменился. Снимок с моментом раньше открытого бакета (шаг
-    /// системных часов назад) игнорируется — порядок в истории не нарушается.
+    /// Add a snapshot. Returns the bucket closed by the arrival of a new boundary, if
+    /// the open bucket changed. A snapshot with a moment earlier than the open bucket (a
+    /// system clock step back) is ignored — the order in history is not broken.
     /// </summary>
     public HistoryBucket? Add(DateTimeOffset sampledAt, IReadOnlyDictionary<string, double> values)
     {
@@ -57,8 +57,8 @@ public sealed class HistoryAggregator
     }
 
     /// <summary>
-    /// Закрыть открытый бакет, если его граница уже прошла, — даже если новых
-    /// снимков не было (IPMI недоступен). Иначе последний бакет невидим для API.
+    /// Close the open bucket if its boundary has already passed, even if there were no
+    /// new snapshots (IPMI unavailable). Otherwise the last bucket is invisible to the API.
     /// </summary>
     public HistoryBucket? FlushClosed(DateTimeOffset now)
     {
@@ -66,7 +66,7 @@ public sealed class HistoryAggregator
         return CloseOpen();
     }
 
-    /// <summary>Принудительно закрыть открытый бакет (остановка службы): потери нулевые.</summary>
+    /// <summary>Force-close the open bucket (service stop): losses are zero.</summary>
     public HistoryBucket? CloseOpen()
     {
         if (_openStartMs == 0) return null;

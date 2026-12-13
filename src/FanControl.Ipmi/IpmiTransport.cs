@@ -70,13 +70,13 @@ public sealed class WmiIpmiTransport : IIpmiTransport
         catch (ManagementException ex)
         {
             throw new IpmiUnavailableException(
-                "Не удалось открыть root\\wmi:Microsoft_IPMI. Запустите приложение от имени администратора.", ex);
+                "Failed to open root\\wmi:Microsoft_IPMI. Run the application as administrator.", ex);
         }
 
         if (_ipmi is null)
         {
             throw new IpmiUnavailableException(
-                "Класс Microsoft_IPMI не найден. Драйвер IPMIDrv.sys не загружен или у процесса нет прав администратора.");
+                "Microsoft_IPMI class not found. The IPMIDrv.sys driver is not loaded or the process lacks administrator rights.");
         }
     }
 
@@ -109,7 +109,7 @@ public sealed class WmiIpmiTransport : IIpmiTransport
             }
             catch (ManagementException ex)
             {
-                throw new IpmiUnavailableException($"IPMI-запрос не выполнен: {ex.Message}", ex);
+                throw new IpmiUnavailableException($"IPMI request failed: {ex.Message}", ex);
             }
         }
     }

@@ -4,19 +4,19 @@ namespace FanControl.Core;
 
 public enum FanMode
 {
-    /// <summary>Служба каналом не управляет; скважность задаётся вручную.</summary>
+    /// <summary>The service does not control the channel; duty is set manually.</summary>
     Manual = 0,
 
-    /// <summary>Скважность считается по источникам температуры.</summary>
+    /// <summary>Duty is computed from temperature sources.</summary>
     Auto = 1,
 }
 
 /// <summary>
-/// Результат проверки канала: реагирует ли вентилятор на изменение скважности.
+/// Result of a channel check: whether the fan reacts to a duty change.
 /// <para>
-/// Нужен потому, что плата не умеет сообщать, что на разъёме: 3-контактный вентилятор
-/// крутится от напряжения и на ШИМ не реагирует, а интерфейс без этой проверки честно
-/// предлагает им управлять.
+/// Needed because the board cannot report what is plugged into the header: a 3-pin fan
+/// spins from voltage and does not react to PWM, yet the interface would otherwise honestly
+/// offer to control it.
 /// </para>
 /// </summary>
 public enum FanCapability
@@ -28,11 +28,11 @@ public enum FanCapability
 }
 
 /// <summary>
-/// Настройки одного вентилятора в файле конфигурации.
+/// Settings of one fan in the configuration file.
 /// <para>
-/// Режим не переключается отдельным флагом: наличие источников температуры и есть
-/// признак авторегулирования. Так невозможно получить «авто без источников» или
-/// «ручной режим, который служба всё равно перезапишет».
+/// The mode is not switched by a separate flag: the presence of temperature sources is
+/// itself the sign of auto regulation. This makes "auto without sources" or
+/// "manual mode that the service overrides anyway" impossible.
 /// </para>
 /// </summary>
 public sealed class FanConfig
@@ -42,7 +42,7 @@ public sealed class FanConfig
 
     public FanMode Mode { get; set; } = FanMode.Manual;
 
-    /// <summary>Скважность в ручном режиме.</summary>
+    /// <summary>Duty in manual mode.</summary>
     public int ManualPercent { get; set; } = 50;
 
     public int MinPercent { get; set; } = 25;
@@ -52,10 +52,10 @@ public sealed class FanConfig
 
     public List<TemperatureSource> Sources { get; set; } = [];
 
-    /// <summary>Заполняется проверкой канала; по умолчанию неизвестно.</summary>
+    /// <summary>Filled by the channel check; unknown by default.</summary>
     public FanCapability Capability { get; set; } = FanCapability.Unknown;
 
-    /// <summary>Вентилятор регулируется автоматически, и ручная запись для него запрещена.</summary>
+    /// <summary>The fan is regulated automatically, and manual writes are forbidden for it.</summary>
     public bool IsAuto => Mode == FanMode.Auto && Sources.Count > 0;
 
     public FanSettings ToFanSettings() => new()
@@ -70,21 +70,21 @@ public sealed class FanConfig
     };
 }
 
-/// <summary>Содержимое файла настроек.</summary>
+/// <summary>Contents of the settings file.</summary>
 public sealed class FanControlSettings
 {
-    /// <summary>Период цикла регулирования, секунды.</summary>
+    /// <summary>Regulation loop period, seconds.</summary>
     public int PeriodSeconds { get; set; } = 2;
 
     public List<FanConfig> Fans { get; set; } = [];
 
     /// <summary>
-    /// Зарезервировано под настройки веб-интерфейса. Служба хранит этот узел как есть
-    /// и не интерпретирует его: фронтенд может складывать сюда что угодно, не меняя схему.
+    /// Reserved for web-interface settings. The service stores this node as is
+    /// and does not interpret it: the frontend may put anything here without changing the schema.
     /// </summary>
     public JsonObject Ui { get; set; } = [];
 
-    /// <summary>Заводские настройки: все каналы ручные, пока пользователь не настроит авто.</summary>
+    /// <summary>Factory settings: all channels manual until the user configures auto.</summary>
     public static FanControlSettings CreateDefault() => new()
     {
         PeriodSeconds = 2,
@@ -104,18 +104,18 @@ public sealed class FanControlSettings
     public void Validate()
     {
         if (PeriodSeconds is < 1 or > 60)
-            throw new ArgumentOutOfRangeException(nameof(PeriodSeconds), PeriodSeconds, "Период должен быть 1..60 с");
+            throw new ArgumentOutOfRangeException(nameof(PeriodSeconds), PeriodSeconds, "Period must be 1..60 s");
 
         var seen = new HashSet<int>();
         foreach (var fan in Fans)
         {
             if (!seen.Add(fan.Channel))
-                throw new ArgumentException($"Канал {fan.Channel} указан дважды", nameof(Fans));
+                throw new ArgumentException($"Channel {fan.Channel} is specified twice", nameof(Fans));
 
             if (fan.ManualPercent is < 0 or > 100)
-                throw new ArgumentOutOfRangeException(nameof(Fans), $"Скважность канала {fan.Channel} должна быть 0..100");
+                throw new ArgumentOutOfRangeException(nameof(Fans), $"Duty of channel {fan.Channel} must be 0..100");
 
-            // Проверка доменных правил выполняется тем же кодом, что и в цикле.
+            // Domain-rule validation runs through the same code as in the loop.
             if (fan.IsAuto) fan.ToFanSettings().Validate();
         }
     }

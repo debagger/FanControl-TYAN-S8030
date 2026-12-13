@@ -3,8 +3,8 @@ using FanControl.Core;
 namespace FanControl.Core.Tests;
 
 /// <summary>
-/// Правила расчёта уставки. Тесты намеренно работают без оборудования: это единственный
-/// слой, который можно проверить детерминированно, и именно он задаёт поведение вентиляторов.
+/// Setpoint calculation rules. The tests deliberately work without hardware: this is the
+/// only layer that can be verified deterministically, and it is exactly what defines fan behavior.
 /// </summary>
 public sealed class FanControllerTests
 {
@@ -57,19 +57,19 @@ public sealed class FanControllerTests
     {
         var controller = new FanController(Settings(threshold: 70), initialDutyPercent: 25);
 
-        // 1,7 %/с за 2 с = 3,4 % — до сотни добраться не должно.
+        // 1.7 %/s for 2 s = 3.4 % — it must not reach a hundred.
         var decision = controller.Update([Temp("CPU_Tctl_Value", 80)], TimeSpan.FromSeconds(2));
 
         Assert.Equal(28, decision.DutyPercent);
 
-        // Цель при этом уже 100 %: именно это показывает схема регулирования.
+        // The target is already 100 %: this is exactly what the regulation scheme shows.
         Assert.Equal(100, decision.TargetPercent);
     }
 
     [Fact]
     public void BandProducesIntermediateTarget()
     {
-        // Порог 70, полоса 10, 74 °C -> 40 % полосы -> 25 + 0,4 * 75 = 55 %.
+        // Threshold 70, band 10, 74 °C -> 40 % of the band -> 25 + 0.4 * 75 = 55 %.
         var controller = new FanController(Settings(threshold: 70, band: 10), initialDutyPercent: 25);
 
         var decision = controller.Update([Temp("CPU_Tctl_Value", 74)], TimeSpan.FromSeconds(60));
@@ -82,7 +82,7 @@ public sealed class FanControllerTests
     {
         var controller = new FanController(Settings(sensor: "CPU_Tctl_Value"), initialDutyPercent: 25);
 
-        // Датчик из настроек отсутствует: это не «холодно», это неизвестность.
+        // The configured sensor is missing: this is not "cold", it is unknown.
         var decision = controller.Update([Temp("SYS_Air_Outlet", 40)], TimeSpan.Zero);
 
         Assert.True(decision.Failsafe);
@@ -95,7 +95,7 @@ public sealed class FanControllerTests
     {
         var controller = new FanController(Settings(threshold: 70, critical: 95), initialDutyPercent: 25);
 
-        // Нулевой интервал: плавность не должна помешать аварийному охлаждению.
+        // Zero interval: smoothness must not get in the way of emergency cooling.
         var decision = controller.Update([Temp("CPU_Tctl_Value", 96)], TimeSpan.Zero);
 
         Assert.True(decision.Failsafe);
@@ -105,8 +105,8 @@ public sealed class FanControllerTests
     [Fact]
     public void UnknownInitialState_StartsAtFullSpeed()
     {
-        // Фактическая скважность при старте службы неизвестна; спускаться надо медленно,
-        // а не сбрасывать охлаждение скачком.
+        // The actual duty at service start is unknown; descending must be slow,
+        // not a sudden drop of cooling.
         var controller = new FanController(Settings());
 
         Assert.Equal(100, controller.CurrentDuty);
@@ -129,7 +129,7 @@ public sealed class FanControllerTests
         };
         var controller = new FanController(settings, initialDutyPercent: 25);
 
-        // Ниже своего порога второй датчик ничего не требует, первый уже превышен.
+        // Below its threshold the second sensor demands nothing, the first is already exceeded.
         var decision = controller.Update(
             [Temp("CPU_Tctl_Value", 72), Temp("DIMM_MOSFET_2", 60)],
             TimeSpan.FromSeconds(60));
@@ -150,7 +150,7 @@ public sealed class FanControllerTests
             Sources = [new TemperatureSource { SensorName = "CPU_Tctl_Value", ThresholdC = 90 }],
         };
 
-        // Иначе аварийная защита срабатывала бы раньше обычного регулирования.
+        // Otherwise the emergency protection would trigger before normal regulation.
         Assert.ThrowsAny<ArgumentException>(() => new FanController(broken, 25));
     }
 }

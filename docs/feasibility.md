@@ -1,57 +1,57 @@
-# Tyan S8030 — техническая проверка выполнимости
+# Tyan S8030 — technical feasibility check
 
-Дата: 2026-12-03. Проверено на живой системе, все замеры — снятые факты, не оценки.
+Date: 2026-12-03. Verified on the live system, all measurements are recorded facts, not estimates.
 
-## Короткий ответ
+## Short answer
 
-**Реализуемо.** И чтение датчиков, и управление оборотами работают с хоста под Windows,
-без доступа к BMC по сети и без модификации прошивки.
+**Feasible.** Both reading sensors and controlling RPM work from the host under Windows,
+without network access to the BMC and without firmware modification.
 
-- Датчики: **51** сенсор с именами, единицами и значениями в инженерных величинах — читаются.
-- Управление: OEM-команда IPMI принимается и **реально меняет обороты** (проверено: `CPU_FAN` 2208 → 828 RPM).
+- Sensors: **51** sensors with names, units, and values in engineering quantities — readable.
+- Control: the IPMI OEM command is accepted and **really changes RPM** (verified: `CPU_FAN` 2208 → 828 RPM).
 
-## Конфигурация системы
+## System configuration
 
 | | |
 |---|---|
-| Плата | TYAN S8030GM2NE (`5411T6180007`) |
+| Board | TYAN S8030GM2NE (`5411T6180007`) |
 | BIOS | AMI V4.04, 26.02.2025 |
-| BMC | IPMI 2.0, Device ID `0x20`, прошивка **6.02** |
-| BMC, интерфейс | **KCS**, I/O-порт **`0xCA2`**, опрос без прерываний (SMBIOS Type 38) |
+| BMC | IPMI 2.0, Device ID `0x20`, firmware **6.02** |
+| BMC, interface | **KCS**, I/O port **`0xCA2`**, interrupt-free polling (SMBIOS Type 38) |
 | CPU | AMD EPYC 7K62, 48C/96T |
 | GPU | RTX 5060 Ti + RTX 3060 |
-| ОС | Windows 10 Pro 19045 |
+| OS | Windows 10 Pro 19045 |
 
-## Каналы доступа: что отпадает
+## Access channels: what is eliminated
 
-**P2A-мост (подход p2afan) — не применим.** В системе нет ни одного PCI-устройства ASPEED
-(`VEN_1A03` отсутствует; встроенное видео отключено в BIOS). Кроме того p2afan — Linux-only.
+**The P2A bridge (p2afan approach) — not applicable.** There is not a single ASPEED PCI device in the
+system (`VEN_1A03` is absent; onboard video is disabled in BIOS). Besides, p2afan is Linux-only.
 
-**IPMI over LAN — недоступен** (BMC не виден в сети).
+**IPMI over LAN — unavailable** (the BMC is not visible on the network).
 
-## Что работает: in-band IPMI через драйвер Windows
+## What works: in-band IPMI through the Windows driver
 
-`IPMIDrv.sys` уже привязан к `ACPI\IPI0001`, WMI-класс `root\wmi:Microsoft_IPMI`,
-метод `RequestResponse`. Требует прав администратора (доступ к порту I/O).
-Работает как есть, без сторонних драйверов и без установки ipmitool.
+`IPMIDrv.sys` is already bound to `ACPI\IPI0001`, WMI class `root\wmi:Microsoft_IPMI`,
+method `RequestResponse`. Requires administrator rights (access to the I/O port).
+Works as is, without third-party drivers and without installing ipmitool.
 
-Особенности, выясненные эмпирически:
+Empirically discovered quirks:
 
-- **`ResponseData[0]` — это completion code**, данные начинаются с индекса 1.
-- `Get SDR` на этой прошивке живёт на команде **`0x0A/0x23`**, а не на стандартной `0x0A/0x21`
-  (последняя отвечает `0xC7`). Формат ответа: `CC, nextRecordId(2), recordId(2), version, type, len, data`.
-- Всего SDR-записей: **79**.
+- **`ResponseData[0]` is the completion code**, data starts at index 1.
+- `Get SDR` on this firmware lives at command **`0x0A/0x23`**, not the standard `0x0A/0x21`
+  (the latter answers `0xC7`). Response format: `CC, nextRecordId(2), recordId(2), version, type, len, data`.
+- Total SDR records: **79**.
 
-## Чтение датчиков
+## Reading sensors
 
-Основной путь — CIM-провайдер IPMI: `root\hardware`, класс `CIM_NumericSensor`.
-Отдаёт `ElementName`, `CurrentReading`, `UnitModifier`, `BaseUnits`, пороги. Значения живые.
+The main path is the IPMI CIM provider: `root\hardware`, class `CIM_NumericSensor`.
+It returns `ElementName`, `CurrentReading`, `UnitModifier`, `BaseUnits`, thresholds. Values are live.
 
-Приведение: `value = CurrentReading * 10^UnitModifier`.
+Conversion: `value = CurrentReading * 10^UnitModifier`.
 
-Проверенные единицы: `2` = °C, `19` = RPM, `5` = В, `7` = Вт.
+Verified units: `2` = °C, `19` = RPM, `5` = V, `7` = W.
 
-| Датчик | Значение | Ед. |
+| Sensor | Value | Unit |
 |---|---|---|
 | `CPU_Tctl_Value` | 45–46 | °C |
 | `MB_Air_Inlet` | 44–45 | °C |
@@ -61,100 +61,100 @@
 | `P0_UMC0..7` | 44–56 | °C |
 | `CPU_FAN` | 2208 | RPM |
 | `SYS_FAN_1` | 1794 | RPM |
-| `SYS_FAN_2…12` | 0 (нет вентиляторов) | RPM |
-| `VDD_5_DUAL` / `VDD_12_RUN` / `VBAT_3V3` | 5.01 / 12.03 / 3.10 | В |
-| `PSU0/1_*`, `M.2/M.3_NVMe_*`, `X550_TEMP` | 0 (оборудования нет) | — |
+| `SYS_FAN_2…12` | 0 (no fans) | RPM |
+| `VDD_5_DUAL` / `VDD_12_RUN` / `VBAT_3V3` | 5.01 / 12.03 / 3.10 | V |
+| `PSU0/1_*`, `M.2/M.3_NVMe_*`, `X550_TEMP` | 0 (no hardware) | — |
 
-Резервный путь для быстрого опроса — сырой `Get Sensor Reading` (`0x04/0x2D`) по номеру сенсора:
-`CPU_FAN` = `0x60`, `SYS_FAN_1` = `0x61`, … Для вентиляторов **RPM = тики × 138**
-(16 тиков = 2208 RPM, 13 = 1794 RPM, 6 = 828 RPM).
+The fallback path for fast polling — raw `Get Sensor Reading` (`0x04/0x2D`) by sensor number:
+`CPU_FAN` = `0x60`, `SYS_FAN_1` = `0x61`, … For fans **RPM = ticks × 138**
+(16 ticks = 2208 RPM, 13 = 1794 RPM, 6 = 828 RPM).
 
-Температуры GPU — через NVML (`nvidia-smi`), BMC их не видит.
+GPU temperatures — through NVML (`nvidia-smi`), the BMC does not see them.
 
-## Управление оборотами
+## RPM control
 
-OEM-команда Tyan: NetFn **`0x2E`**, Command **`0x44`**, полезная нагрузка **ровно 6 байт**:
+Tyan OEM command: NetFn **`0x2E`**, Command **`0x44`**, payload **exactly 6 bytes**:
 
 ```
-FD 19 00 <channel> 01 <duty>        duty = 0..100 (десятичное)
+FD 19 00 <channel> 01 <duty>        duty = 0..100 (decimal)
 ```
 
-Каналы: `0` = CPU_FAN, `1..5` = предполагаемые CPU1/SYS_FAN_1..4.
+Channels: `0` = CPU_FAN, `1..5` = presumed CPU1/SYS_FAN_1..4.
 
-Проверка формата (канал `0xFF` — заведомо несуществующий, ни один вентилятор не тронут):
+Format check (channel `0xFF` — deliberately nonexistent, no fan touched):
 
-| Полезная нагрузка | Ответ |
+| Payload | Response |
 |---|---|
-| `FD 19 00 FF` (4 Б) | `0xC7` — неверная длина |
-| `FD 19 00 FF 01` (5 Б) | `0xC7` |
-| `FD 19 00 FF 01 64` (6 Б) | **`0xCC`** — параметр вне диапазона ⇒ формат и длина верны |
-| `FD 19 00 FF 01 64 00` (7 Б) | `0xC7` |
+| `FD 19 00 FF` (4 B) | `0xC7` — wrong length |
+| `FD 19 00 FF 01` (5 B) | `0xC7` |
+| `FD 19 00 FF 01 64` (6 B) | **`0xCC`** — parameter out of range ⇒ format and length are correct |
+| `FD 19 00 FF 01 64 00` (7 B) | `0xC7` |
 
-Живой тест на реальном канале: `0x2E/0x44 FD 19 00 00 01 19` (канал 0, 25 %)
-→ `CC=0x00`, `CPU_FAN` **2208 → 828 RPM**, затем возврат на 100 % восстанавливает обороты.
+Live test on a real channel: `0x2E/0x44 FD 19 00 00 01 19` (channel 0, 25 %)
+→ `CC=0x00`, `CPU_FAN` **2208 → 828 RPM**, then returning to 100 % restores RPM.
 
-### Карта каналов
+### Channel map
 
-| Канал | Результат |
+| Channel | Result |
 |---|---|
-| 0 | **CPU_FAN** — подтверждено (2208 → 828 RPM) |
-| 1, 2, 3, 4, 5 | реакции вентиляторов не обнаружено |
+| 0 | **CPU_FAN** — confirmed (2208 → 828 RPM) |
+| 1, 2, 3, 4, 5 | no fan reaction found |
 
-Это открытый вопрос: `SYS_FAN_1` (1794 RPM) не среагировал ни на один канал из 1..5.
-Возможные причины: вентилятор на этом разъёме 3-контактный (PWM им не управляет),
-либо на этой прошивке корпусные каналы требуют включения ручного режима отдельно.
-Требует уточнения при разработке — это единственный нерешённый пункт.
+This is an open question: `SYS_FAN_1` (1794 RPM) did not react to any channel of 1..5.
+Possible causes: the fan on this header is 3-pin (PWM does not control it),
+or on this firmware the chassis channels require enabling manual mode separately.
+Needs clarification during development — this is the only unresolved item.
 
-## Ограничения, влияющие на архитектуру
+## Constraints affecting the architecture
 
-1. **Режим «авто» не поддерживается.** `duty = 0xFF` отвергается (`0xCC`), то есть вернуть
-   управление прошивке BMC через IPMI нельзя. Следствие: приложение обязано *всегда* само
-   удерживать уставку, а при остановке — выставлять безопасные 100 %, а не «отдавать назад».
-2. **Задержка телеметрии 2–6 с.** Резкое изменение уставки видно в RPM не сразу, поэтому
-   регулятор обязан ограничивать скорость изменения (slew rate), иначе будет раскачка.
-3. **Нужен администратор.** Доступ к `0xCA2` и к CIM-провайдеру есть только у elevated-процесса
-   и у службы под `LocalSystem`. GUI-процесс с обычными правами датчиков не увидит.
-4. **BMC не переписывает уставку.** Частая перезапись (как `hold_interval` в p2afan) не требуется:
-   записанная уставка держится.
+1. **"Auto" mode is not supported.** `duty = 0xFF` is rejected (`0xCC`), i.e. control cannot be returned
+   to the BMC firmware through IPMI. Consequence: the application must *always* hold the setpoint itself,
+   and on stop — set a safe 100 %, not "hand it back".
+2. **Telemetry delay of 2–6 s.** A sharp setpoint change is not immediately visible in RPM, so the
+   regulator must limit the rate of change (slew rate), otherwise there will be oscillation.
+3. **Administrator is required.** Access to `0xCA2` and the CIM provider exists only for an elevated process
+   and a service running as `LocalSystem`. A GUI process with ordinary rights will not see the sensors.
+4. **The BMC does not overwrite the setpoint.** Frequent rewriting (like `hold_interval` in p2afan) is not needed:
+   the written setpoint holds.
 
-## Предлагаемая архитектура
+## Proposed architecture
 
 ```
-Windows-служба (LocalSystem)        →  трей-иконка (минимальное управление)
-  ├─ опрос датчиков: CIM + NVML     →  веб-интерфейс в браузере
-  ├─ регулятор: зоны, кривые            (мониторинг, настройки, графики)
-  ├─ запись ШИМ: OEM 0x2E/0x44
-  └─ failsafe при потере датчиков
+Windows service (LocalSystem)        →  tray icon (minimal control)
+  ├─ sensor polling: CIM + NVML      →  web interface in the browser
+  ├─ regulator: zones, curves         (monitoring, settings, charts)
+  ├─ PWM writes: OEM 0x2E/0x44
+  └─ failsafe on sensor loss
 ```
 
-Почему служба: управление должно работать круглосуточно и без открытого elevated-окна,
-а трей и веб-интерфейс — общаться со службой через локальный IPC/HTTP.
+Why a service: control must work around the clock without an open elevated window,
+and the tray and web interface — talk to the service through local IPC/HTTP.
 
-Полезные идеи из p2afan, которые стоит перенести (не код, а подход): независимые зоны,
-«побеждает самый горячий источник», `min_duty`, мгновенный подъём / плавное снижение,
-failsafe по критической температуре и по пропаже датчика, обнаружение остановки вентилятора.
+Useful ideas from p2afan worth porting (not code, but the approach): independent zones,
+"the hottest source wins", `min_duty`, instant rise / smooth descent,
+failsafe on critical temperature and sensor loss, fan stall detection.
 
-## Инструменты проверки
+## Verification tools
 
-Всё в `tools/`, каждый скрипт требует запуска от администратора и пишет лог рядом с собой.
+Everything in `tools/`, each script requires running as administrator and writes a log next to itself.
 
-| Файл | Назначение |
+| File | Purpose |
 |---|---|
-| `probe-ipmi.ps1` | канал KCS, `Get Device ID`, ход по SDR |
-| `probe2-ipmi.ps1` | диагностика маршалинга WMI |
-| `probe3-ipmi.ps1` | резервирование SDR, сканирование датчиков, OEM-пробы |
-| `probe4-ipmi.ps1` | перебор длин OEM-команды безопасным каналом `0xFF` |
-| `test-actuation.ps1` | первый тест записи ШИМ |
-| `test2-map.ps1` | гипотеза перезаписи уставки BMC |
-| `test3-live.ps1` | дамп SDR + живые показания под нагрузкой |
-| `test4-map.ps1` | карта «канал → вентилятор» |
-| `sdr-dump.txt` | полный дамп 80 SDR-записей |
+| `probe-ipmi.ps1` | KCS channel, `Get Device ID`, SDR walk |
+| `probe2-ipmi.ps1` | WMI marshalling diagnostics |
+| `probe3-ipmi.ps1` | SDR reservation, sensor scanning, OEM probes |
+| `probe4-ipmi.ps1` | OEM command length enumeration on the safe channel `0xFF` |
+| `test-actuation.ps1` | the first PWM write test |
+| `test2-map.ps1` | BMC setpoint-overwrite hypothesis |
+| `test3-live.ps1` | SDR dump + live readings under load |
+| `test4-map.ps1` | "channel → fan" map |
+| `sdr-dump.txt` | full dump of 80 SDR records |
 
-## Вывод
+## Conclusion
 
-Технических блокеров нет. Ядро приложения — служба, которая читает температуры
-(CIM + NVML), считает уставку по кривым и пишет её OEM-командой IPMI, — реализуемо
-на .NET без сторонних драйверов и без правок BIOS/BMC.
+There are no technical blockers. The core of the application — a service that reads temperatures
+(CIM + NVML), computes the setpoint from curves, and writes it with the IPMI OEM command — is feasible
+on .NET without third-party drivers and without BIOS/BMC changes.
 
-Перед реализацией нужно закрыть один вопрос: какие каналы управляют корпусными
-вентиляторами (`SYS_FAN_1`, 1794 RPM) и являются ли они вообще PWM-управляемыми.
+Before implementation, one question must be closed: which channels control the chassis
+fans (`SYS_FAN_1`, 1794 RPM) and are they PWM-controllable at all.

@@ -1,166 +1,165 @@
-# FanControl.Service — служба, цикл регулирования, API и веб-интерфейс
+# FanControl.Service — service, regulation loop, API, and web interface
 
 ## Purpose
 
-Точка входа для постоянной работы: служба Windows под `LocalSystem` держит цикл
-регулирования и отдаёт HTTP API с веб-интерфейсом на loopback-адресе.
+The entry point for continuous operation: a Windows service under `LocalSystem` runs the
+regulation loop and serves the HTTP API with the web interface on a loopback address.
 
 ## Ownership
 
-Владеет жизненным циклом службы, циклом регулирования, хранением настроек, HTTP-контрактом
-и раздачей статики. Не владеет ни правилами расчёта уставки (`Core`), ни протоколом BMC (`Ipmi`).
+Owns the service lifecycle, the regulation loop, settings storage, the HTTP contract,
+and static file serving. Does not own the setpoint calculation rules (`Core`) or the BMC protocol (`Ipmi`).
 
 ## Local Contracts
 
-- Запускается как служба (`Microsoft.Extensions.Hosting.WindowsServices`), но должна
-  работать и из консоли для отладки.
-- `ContentRootPath` привязывается к `AppContext.BaseDirectory`, когда процесс запущен
-  под SCM: рабочим каталогом службы является `C:\Windows\System32`.
-- `wwwroot` обязан физически присутствовать в каталоге сборки и публикации.
-  Web SDK в .NET 10 не копирует его в output, поэтому в `.csproj` объявлен явный
-  `Content Update` с `CopyToOutputDirectory`/`CopyToPublishDirectory`.
-- HTTP слушает только `http://127.0.0.1:5080`. Это локальная административная
-  поверхность, а не сетевой сервис.
-- **Регулирование запускается сразу при старте службы.** Отдельного «включить» нет.
-  Управляются только вентиляторы с источниками температуры; каналы без источников
-  служба не трогает вообще, чтобы ручные настройки не перебивались.
-- **Настройки** — `%ProgramData%\FanControl\settings.json`, пишутся атомарно (временный
-  файл + `Move`). Битый файл не перезаписывается молча: рядом сохраняется копия
-  `settings.json.bad-*`, применяются значения по умолчанию.
-- Узел `ui` в настройках служба **не интерпретирует** и сохраняет как есть — это место
-  для настроек веб-интерфейса.
-- Режим вентилятора определяется наличием источников: есть источники и `mode = auto` —
-  авторегулирование, и ручная запись для канала **запрещена** (API вернёт 400).
-  Иначе канал ручной, и цикл его не касается.
-- **Каждый параметр endpoint'а обязан быть зарегистрирован в DI.** В .NET 10
-  незарегистрированный сложный параметр трактуется как тело запроса, построение таблицы
-  маршрутов падает, и 500 начинают отвечать **все** эндпоинты, а не только сломанный.
-- Остановка службы переводит управляемые каналы на 100 %: прошивка BMC не вернёт
-  управление сама, поэтому «как было» недопустимо.
-- Отсутствие IPMI не мешает старту: `IpmiAccessor` запоминает причину отказа,
-  API сообщает её через `ipmiAvailable=false` и поле `error`.
-- **Проверка канала** (`ChannelProbe`) меняет скважность 100 → 30 % с паузами по 9 с
-  (телеметрия отстаёт на 2–6 с), сравнивает обороты и восстанавливает сохранённую ручную
-  скважность в `finally`. Канал в авторежиме не проверяется: цикл перебивал бы уставку.
-  Результат пишется в `settings.json` (`capability`) и переиспользуется интерфейсом.
-- **Проверка при старте** (`StartupProbe`): через 20 с после запуска службы проверяются
-  каналы без вердикта и помеченные как неуправляемые; каналы под авторегулированием
-  пропускаются — там уставкой владеет цикл. Железо могли заменить, пока служба не работала,
-  и устаревший вердикт блокировал бы исправный канал. Первый запуск заполняет таблицу
-  целиком (~20 с на канал), дальше перепроверяются только заблокированные: для них это
-  беззвучно, а рабочие каналы при каждой загрузке раскручивались бы до 100 %.
-- `CPU_FAN` остаётся `Unknown`, пока канал в авторежиме: проверка его не трогает.
-- Журнал регулирования — CSV в `%ProgramData%\FanControl\logs\control-ГГГГММДД.csv`,
-  строка на канал за такт. Это единственный способ проверить наличие автоколебаний
-  и подобрать полосу.
-- **История показаний сенсоров** — `SensorHistoryStore`: ring buffer на 24 часа в
-  памяти + дневные CSV в `%ProgramData%\FanControl\history\sensor-ГГГГММДД.csv`
-  (дата в имени пересчитывается на каждом flush; формат `timestamp;sensorId;value`,
-  ISO 8601 со смещением). Ring — единственный источник для `/api/history`: CSV на
-  запросах не читается, IO из request-пути исключено.
-- Точка съёма истории — `SensorSampler.Refresh()` (покрывает обоих вызывающих: цикл
-  регулирования и API-fallback). Таймстемп один на весь снимок: пер-сенсорные метки
-  CIM-провайдера (перечисление занимает секунды) размазали бы снимок по соседним
-  бакетам. `Record()` не бросает и вызывается вне failsafe-try/catch сэмплера:
-  сбой истории не должен превращаться в аварию охлаждения. CSV-IO выполняется
-  только фоновым циклом стора, никогда под `SensorSampler._gate`.
-- Бакеты — по границам wall-clock (кратные 10 с моменты), агрегация при крупном
-  `interval` — unweighted (среднее средних, осознанно). API отдаёт только закрытые
-  бакеты: фоновый цикл (тик 5 с) закрывает и протухшие бакеты — иначе при IPMI-down
-  последний бакет невидим. Сбой одного тика цикл переживает (IOException логируется,
-  очередь CSV накапливается и сбрасывается на следующем тике).
-- Retention — 24 часа: удаляются файлы, чья дата старше `date(now − 24ч)`; сегодняшняя
-  и вчерашняя файлы всегда остаются (вчерашний нужен tail-загрузке), на диске до ~40 МБ.
-  Tail-загрузка при старте — строго в хронологическом порядке (вчерашний файл →
-  сегодняшний): обратный порядок затёр бы сегодняшние данные вчерашними. Битые и
-  оборванные строки пропускаются; строки старше последнего принятого таймстемпа
-  сенсора пропускаются (шаг системных часов назад не перемешает ring).
-- При IPMI-down записи нет: `Tick()` выходит до `Refresh()`, пустой снимок не
-  пишется. Дыра на графике неотличима от «служба была выключена» — принятое
-  ограничение, heartbeat-маркеры сознательно не введены.
-- После рестарта службы до первого снимка метаданные сенсоров, отсутствующих в
-  текущем снимке, неизвестны (CSV имён не хранит) — принято: окно ≤ одного такта.
-- `/api/history`: `from`/`to` биндятся как `string?` и парсятся вручную: строгая
-  regexp-проверка ISO 8601 с обязательным смещением (`Z` или `±hh:mm`, дробная
-  секунда 1–7 знаков), затем `Parse` уже проверенной строки; без смещения — 400.
-  `TryParseExact` с roundtrip-форматом O не используется: он отклоняет 3-значную
-  дробную часть, которую присылает `Date.toISOString()` клиента. Дефолт —
-  последние 60 минут; `from` без `to` — до текущего момента, `to` без `from` — окно
-  назад. `interval < 10` — клампинг, `to < from` — 400. Неизвестные id в `sensors=`
-  игнорируются (200 с рядами только по известным); диапазон целиком старше retention
-  — 200 с пустыми рядами. Ответ содержит метаданные сенсоров (`id`, `name`, `kind`,
-  `unit`) из реестра стора — без опоры на текущий снимок.
-- DI истории: `SensorHistoryStore` регистрируется singleton-фабрикой (у конструктора
-  необязательный каталог), hosted-регистрация **явно переиспользует** тот же инстанс
+- Runs as a service (`Microsoft.Extensions.Hosting.WindowsServices`), but must also
+  work from the console for debugging.
+- `ContentRootPath` is bound to `AppContext.BaseDirectory` when the process runs
+  under the SCM: the service's working directory is `C:\Windows\System32`.
+- `wwwroot` must physically be present in the build and publish directories.
+  The .NET 10 Web SDK does not copy it to output, so an explicit
+  `Content Update` with `CopyToOutputDirectory`/`CopyToPublishDirectory` is declared in `.csproj`.
+- HTTP listens only on `http://127.0.0.1:5080`. This is a local administrative
+  surface, not a network service.
+- **Regulation starts immediately on service start.** There is no separate "enable".
+  Only fans with temperature sources are controlled; channels without sources
+  are not touched by the service at all, so manual settings are not overridden.
+- **Settings** — `%ProgramData%\FanControl\settings.json`, written atomically (temp
+  file + `Move`). A broken file is not silently overwritten: a copy
+  `settings.json.bad-*` is kept alongside and default values are applied.
+- The service **does not interpret** the `ui` node in settings and preserves it as is — this is the place
+  for web interface settings.
+- A fan's mode is determined by the presence of sources: sources exist and `mode = auto` —
+  auto-regulation, and manual writes for the channel are **forbidden** (API returns 400).
+  Otherwise the channel is manual and the loop does not touch it.
+- **Every endpoint parameter must be registered in DI.** In .NET 10,
+  an unregistered complex parameter is treated as the request body, route table
+  construction fails, and 500 starts being returned by **all** endpoints, not just the broken one.
+- Stopping the service moves controlled channels to 100 %: the BMC firmware will not return
+  control on its own, so "as it was" is unacceptable.
+- Missing IPMI does not prevent startup: `IpmiAccessor` remembers the failure reason,
+  and the API reports it via `ipmiAvailable=false` and the `error` field.
+- **Channel probe** (`ChannelProbe`) changes duty 100 → 30 % with 9 s pauses
+  (telemetry lags by 2–6 s), compares RPM, and restores the saved manual
+  duty in `finally`. A channel in auto mode is not probed: the loop would override the setpoint.
+  The result is written to `settings.json` (`capability`) and reused by the UI.
+- **Startup probe** (`StartupProbe`): 20 s after service start, channels without a verdict
+  and those marked uncontrolled are checked; channels under auto-regulation
+  are skipped — the loop owns the setpoint there. Hardware may have been replaced while the service was down,
+  and a stale verdict would block a working channel. The first run fills the table
+  in full (~20 s per channel), afterwards only blocked ones are rechecked: for them it is
+  silent, and working channels would spin up to 100 % on every boot.
+- `CPU_FAN` stays `Unknown` while the channel is in auto mode: the probe does not touch it.
+- The regulation log is CSV at `%ProgramData%\FanControl\logs\control-YYYYMMDD.csv`,
+  one line per channel per tick. This is the only way to check for oscillations
+  and tune the band.
+- **Sensor reading history** — `SensorHistoryStore`: a 24-hour in-memory ring buffer
+  + daily CSVs at `%ProgramData%\FanControl\history\sensor-YYYYMMDD.csv`
+  (the date in the name is recomputed on every flush; format `timestamp;sensorId;value`,
+  ISO 8601 with offset). The ring is the only source for `/api/history`: CSVs are not
+  read on requests, IO is excluded from the request path.
+- The history sampling point is `SensorSampler.Refresh()` (covers both callers: the
+  regulation loop and the API fallback). One timestamp for the whole snapshot: per-sensor
+  CIM provider labels (enumeration takes seconds) would smear the snapshot across neighboring
+  buckets. `Record()` never throws and is called outside the sampler's failsafe try/catch:
+  a history failure must not turn into a cooling failure. CSV IO is performed
+  only by the store's background loop, never under `SensorSampler._gate`.
+- Buckets are aligned to wall-clock boundaries (multiples of 10 s), aggregation for a large
+  `interval` is unweighted (mean of means, deliberately). The API returns only closed
+  buckets: the background loop (5 s tick) closes stale buckets too — otherwise during IPMI-down
+  the last bucket is invisible. A single tick failure is survived by the loop (IOException is logged,
+  the CSV queue accumulates and is flushed on the next tick).
+- Retention — 24 hours: files whose date is older than `date(now − 24h)` are deleted; today's
+  and yesterday's files always remain (yesterday's is needed for tail loading), up to ~40 MB on disk.
+  Tail loading at startup — strictly in chronological order (yesterday's file →
+  today's): the reverse order would overwrite today's data with yesterday's. Broken and
+  truncated lines are skipped; lines older than the sensor's last accepted timestamp
+  are skipped (a system clock step back will not scramble the ring).
+- During IPMI-down there are no records: `Tick()` exits before `Refresh()`, an empty snapshot is not
+  written. A gap on the chart is indistinguishable from "the service was off" — an accepted
+  limitation, heartbeat markers are deliberately not introduced.
+- After a service restart, before the first snapshot, metadata for sensors absent from the
+  current snapshot is unknown (the CSV stores no names) — accepted: window ≤ one tick.
+- `/api/history`: `from`/`to` are bound as `string?` and parsed manually: a strict
+  regex check of ISO 8601 with a required offset (`Z` or `±hh:mm`, fractional
+  second 1–7 digits), then `Parse` of the already-validated string; no offset — 400.
+  `TryParseExact` with the roundtrip format O is not used: it rejects the 3-digit
+  fractional part sent by the client's `Date.toISOString()`. The default is
+  the last 60 minutes; `from` without `to` — up to now, `to` without `from` — a window
+  back. `interval < 10` — clamping, `to < from` — 400. Unknown ids in `sensors=`
+  are ignored (200 with series only for known ones); a range entirely older than retention
+  — 200 with empty series. The response contains sensor metadata (`id`, `name`, `kind`,
+  `unit`) from the store's registry — without relying on the current snapshot.
+- History DI: `SensorHistoryStore` is registered with a singleton factory (the constructor
+  takes an optional directory), the hosted registration **explicitly reuses** the same instance
   (`AddHostedService(sp => sp.GetRequiredService<SensorHistoryStore>())`):
-  `AddHostedService<T>()` создала бы второй экземпляр при любом порядке регистраций,
-  и ring-данные разъехались бы между endpoint'ом и фоновым циклом. `TimeProvider.System`
-  регистрируется отдельно (базовый фреймворк, с .NET 8; пакеты не нужны).
-- **Журнал событий BMC (SEL)** — только чтение, через `IpmiSelReader` (`FanControl.Ipmi`);
-  протокольные детали и разметка записи — в `FanControl.Ipmi/AGENTS.md`. Журнал живёт в
-  памяти службы: `SelJournalCache` (hosted, синглтон-фабрика; hosted-регистрация явно
-  переиспользует тот же инстанс — урок `SensorHistoryStore`). При запуске службы журнал
-  читается фоном: сначала свежие записи (хвост, ~300), затем старняя история порциями
-  с паузами — доля канала KCS ограничена, цикл регулирования не голодает. Далее раз в
-  60 с (`DefaultPollIntervalSeconds`) — проверка новых записей: один `Get SEL Info`;
-  при росте числа записей дочитка только новых (от `lastRecordId`); при уменьшении
-  (журнал очищен извне) — полное перечитывание. Сбой такта не фатален: следующий цикл
-  повторяет чтение. Эндпоинты читают только память: `/api/sel/info` — сводка из кэша +
-  состояние кэша (`empty/loading/ready/rescanning`), число записей в кэше, период опроса;
-  `/api/sel/entries?limit=N` — срез из памяти (лимит до `MaxPageSize`), признаки
-  `loading`/`cachedCount`. Имена сенсоров и значения порогов в описаниях берутся из
-  живого снимка CIM-датчиков на запрос (`SensorSampler.Get`, снимок обычно свежее
-  периода опроса — блокирующего обхода нет); кэш журнала хранит сырые записи, поэтому
-  подписи всегда соответствуют текущему состоянию датчиков. Поле `bmcTimeOffsetSeconds` — отклонение часов BMC от UTC
-  хоста (равно смещению часового пояса: BMC хранит локальное настенное время как эпоху
-  UTC — это особенность кодирования, не расхождение часов). На пачку новых записей
-  вне блокировки кэша вызываются зарегистрированные `ISelJournalWatcher` (один раз на
-  запись) — задел под систему оповещений; набор реализаций пуст до её появления.
+  `AddHostedService<T>()` would create a second instance under any registration order,
+  and the ring data would diverge between the endpoint and the background loop. `TimeProvider.System`
+  is registered separately (base framework, since .NET 8; no packages needed).
+- **BMC SEL (system event log)** — read-only, through `IpmiSelReader` (`FanControl.Ipmi`);
+  protocol details and record layout — in `FanControl.Ipmi/AGENTS.md`. The journal lives in
+  the service's memory: `SelJournalCache` (hosted, singleton factory; the hosted registration explicitly
+  reuses the same instance — the `SensorHistoryStore` lesson). At service start the journal
+  is read in the background: first the fresh records (tail, ~300), then older history in chunks
+  with pauses — the KCS channel share is limited, the regulation loop does not starve. Then every
+  60 s (`DefaultPollIntervalSeconds`) — checking for new records: one `Get SEL Info`;
+  on record count growth, only the new ones are read to the end (from `lastRecordId`); on decrease
+  (journal cleared externally) — a full re-read. A tick failure is not fatal: the next cycle
+  retries the read. The endpoints read only memory: `/api/sel/info` — summary from the cache +
+  cache state (`empty/loading/ready/rescanning`), record count in the cache, poll interval;
+  `/api/sel/entries?limit=N` — a slice from memory (limit up to `MaxPageSize`), flags
+  `loading`/`cachedCount`. Sensor names and threshold values in descriptions are taken from
+  the live CIM sensor snapshot per request (`SensorSampler.Get`, the snapshot is usually fresher
+  than the poll interval — no blocking traversal); the journal cache stores raw records, so
+  labels always match the current sensor state. The field `bmcTimeOffsetSeconds` — the BMC clock's deviation from host UTC
+  (equal to the time zone offset: the BMC stores local wall-clock time as a UTC epoch — this is a
+  coding quirk, not a clock drift). For a batch of new records, registered `ISelJournalWatcher`s are invoked outside the cache lock
+  (once per record) — groundwork for a notification system; the set of implementations is empty until it appears.
 
 ## Local Contracts — HTTP API
 
-| Метод | Путь | Назначение |
+| Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/info` | плата, прошивка BMC, версия IPMI, доступность канала |
-| GET | `/api/sensors` | все датчики в инженерных единицах |
-| GET | `/api/history` | история показаний сенсоров: окно, зерно, фильтр по id |
-| GET | `/api/sel/info` | сводка журнала событий BMC: версия, число записей, время |
-| GET | `/api/sel/entries?limit=N` | срез журнала событий BMC из памяти службы |
-| GET | `/api/profile` | каналы платы |
-| GET | `/api/settings` | текущие настройки |
-| PUT | `/api/settings` | заменить настройки целиком (валидация до записи) |
-| GET | `/api/status` | последний такт: уставка, температура, failsafe по каналам |
-| POST | `/api/fans/{channel}?duty=N` | ручная запись; только для каналов без авто |
-| POST | `/api/fans/all?duty=N` | ручная запись на все каналы без авто |
-| POST | `/api/channels/{channel}/probe` | проверка, реагирует ли вентилятор на ШИМ (~20 с) |
+| GET | `/api/info` | board, BMC firmware, IPMI version, channel availability |
+| GET | `/api/sensors` | all sensors in engineering units |
+| GET | `/api/history` | sensor reading history: window, granularity, filter by id |
+| GET | `/api/sel/info` | BMC event log summary: version, record count, time |
+| GET | `/api/sel/entries?limit=N` | BMC event log slice from service memory |
+| GET | `/api/profile` | board channels |
+| GET | `/api/settings` | current settings |
+| PUT | `/api/settings` | replace settings entirely (validation before write) |
+| GET | `/api/status` | last tick: setpoint, temperature, per-channel failsafe |
+| POST | `/api/fans/{channel}?duty=N` | manual write; only for channels without auto |
+| POST | `/api/fans/all?duty=N` | manual write to all channels without auto |
+| POST | `/api/channels/{channel}/probe` | check whether the fan responds to PWM (~20 s) |
 
-DTO объявлены в конце `Program.cs`, перечисления сериализуются строками
-(`JsonStringEnumConverter`). Контракт зеркалится в `web/src/types.ts` — менять обе стороны сразу.
+DTOs are declared at the end of `Program.cs`, enums are serialized as strings
+(`JsonStringEnumConverter`). The contract is mirrored in `web/src/types.ts` — change both sides at once.
 
 ## Work Guidance
 
-- Новые эндпоинты добавлять минимальными API и парой DTO, без контроллеров.
-- Ошибки оборудования отдавать как `503` с `detail`, а не `500`: интерфейс должен
-  отличать «датчики сломаны» от «нечего показывать».
-- Цикл обязан переживать сбой одного такта: исключение логируется, следующий такт
-  продолжает работу.
-- Скважность пишется только при изменении: лишние запросы к BMC удлиняют такт.
+- Add new endpoints with minimal APIs and a pair of DTOs, without controllers.
+- Return hardware errors as `503` with `detail`, not `500`: the UI must
+  distinguish "sensors are broken" from "nothing to show".
+- The loop must survive a single tick failure: the exception is logged, the next tick
+  continues working.
+- Duty is written only on change: extra BMC requests lengthen the tick.
 
 ## Verification
 
 ```powershell
-dotnet test -c Release                                      # все тесты решения
+dotnet test -c Release                                      # all solution tests
 dotnet build src/FanControl.Service -c Release
 dotnet publish src/FanControl.Service -c Release -r win-x64 --self-contained true
 ```
 
-Проверка на живой машине (требует администратора):
+Verification on the live machine (requires administrator):
 
 ```powershell
-tools\verify-regulation.ps1     # настраивает CPU_FAN на авто и проверяет спуск уставки
-tools\verify-package.ps1        # собранная папка publish\app
+tools\verify-regulation.ps1     # sets CPU_FAN to auto and checks the setpoint ramp-down
+tools\verify-package.ps1        # built publish\app folder
 ```
 
 ## Child DOX Index
 
-Нет дочерних документов.
+No child documents.

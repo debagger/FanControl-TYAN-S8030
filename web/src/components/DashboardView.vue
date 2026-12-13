@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { FanConfigDto, FanStatus, HistorySensor, SensorReading } from '../types'
 import { baseName, fmt, SERIES_COLORS } from '../lib/format'
+import { t } from '../lib/i18n'
 import TrendChart, { type ChartPoint } from './TrendChart.vue'
 import FanPanel from './FanPanel.vue'
 import RegulationPanel from './RegulationPanel.vue'
@@ -18,7 +19,7 @@ const props = defineProps<{
   historySensors: HistorySensor[]
   historySeries: Map<string, [number, number][]>
   historyInterval: number
-  /** Начало окна истории из ответа сервера, мс эпохи (0 — ещё не загружено). */
+  /** Start of the history window from the server response, epoch ms (0 — not loaded yet). */
   historyFromMs: number
 }>()
 
@@ -45,17 +46,17 @@ interface Tile {
 const tiles = computed<Tile[]>(() =>
   props.pins.map((name) => {
     const sensor = byName.value.get(name)
-    if (!sensor) return { name, value: '—', unit: '', note: 'датчик недоступен' }
+    if (!sensor) return { name, value: '—', unit: '', note: t('dash.sensorMissing') }
 
     const digits = sensor.kind === 'Voltage' ? 2 : sensor.kind === 'Power' ? 0 : sensor.kind === 'Rpm' ? 0 : 1
     const note =
       sensor.criticalHigh !== null && sensor.kind === 'Temperature'
-        ? `порог ${fmt(sensor.criticalHigh, 0)} °C`
+        ? t('dash.note.threshold', { value: fmt(sensor.criticalHigh, 0) })
         : sensor.kind === 'Rpm'
-          ? 'об/мин'
+          ? t('dash.note.rpm')
           : sensor.kind === 'Voltage'
-            ? 'напряжение'
-            : 'мощность'
+            ? t('dash.note.voltage')
+            : t('dash.note.power')
 
     return { name, value: fmt(sensor.value, digits), unit: sensor.unit, note }
   }),
@@ -63,32 +64,34 @@ const tiles = computed<Tile[]>(() =>
 
 const columns = computed(() => Math.min(8, Math.max(3, tiles.value.length)))
 
-/** Подписи в интерфейсе читаемее без служебных суффиксов BMC. */
+/** Labels read better without the BMC service suffixes. */
 function pretty(name: string): string {
   return name.replace(/_Value$/, '').replace(/_/g, ' ')
 }
 
-/** Имя пина (baseName) -> id сенсора в метаданных истории. */
+/** Pin name (baseName) -> sensor id in the history metadata. */
 const historyIdByPin = computed(() => {
   const map = new Map<string, string>()
   for (const sensor of props.historySensors) map.set(baseName(sensor.name), sensor.id)
   return map
 })
 
-/** На графике — все температурные датчики из числа избранных: тихого отсечения нет,
- *  набор на графике полностью управляется звёздочками в «Подробно». При числе серий
- *  больше длины палитры цвета чередуются; легенда различает серии по имени. */
+/**
+ * The chart shows all temperature sensors among the pinned ones: there is no silent cutoff,
+ * the set on the chart is fully controlled by the stars in "Details". When the series count
+ * exceeds the palette length the colors repeat; the legend distinguishes series by name.
+ */
 const chartPins = computed(() =>
   props.pins.filter((name) => byName.value.get(name)?.kind === 'Temperature'),
 )
 
 /**
- * Плотная сетка зерна: слоты — только кратные зерну моменты (границы ответа
- * используются лишь как граница окна, выровненная по зерну), пропущенные
- * слоты — null: на них spanGaps: false рисует разрыв.
- * Сетка обрывается на последнем закрытом бакете: API отдаёт только закрытые,
- * поэтому слот открытого бакета всегда null, и живая точка за ним осталась бы
- * изолированной и не отрисовалась.
+ * Dense grid at the grain: slots are only grain-aligned moments (the response bounds
+ * are used merely as the window bound, aligned to the grain), missed
+ * slots are null: on them spanGaps: false draws a gap.
+ * The grid stops at the last closed bucket: the API returns only closed ones,
+ * so the open bucket's slot is always null, and the live point after it would
+ * remain isolated and not be drawn.
  */
 function gridPoints(points: [number, number][]): ChartPoint[] {
   if (points.length === 0) return []
@@ -111,9 +114,9 @@ const chartSeries = computed(() =>
     const id = historyIdByPin.value.get(name)
     const grid = gridPoints(id ? props.historySeries.get(id) ?? [] : [])
 
-    // Живая точка из текущего снимка продлевает линию до текущего момента:
-    // при закрытии бакета служба отдаст среднее — небольшой «подскок» корректен
-    // и неотличим от шума.
+    // The live point from the current snapshot extends the line to the present moment:
+    // when a bucket closes the service returns the mean — a small "jump" is correct
+    // and indistinguishable from noise.
     const live = byName.value.get(name)?.value
     if (live !== undefined && Number.isFinite(live)) {
       grid.push({ x: Date.now(), y: live })
@@ -127,7 +130,7 @@ const chartSeries = computed(() =>
   }),
 )
 
-/** Самые горячие датчики относительно своих порогов — то, что требует внимания первым. */
+/** Hottest sensors relative to their own thresholds — what deserves attention first. */
 const hottest = computed(() =>
   props.sensors
     .filter((sensor) => sensor.kind === 'Temperature' && sensor.value > 0)
@@ -166,12 +169,12 @@ const hottest = computed(() =>
       <section class="column">
         <article class="panel panel-chart">
           <header class="panel-head">
-            <h2>Динамика температур · 24 ч</h2>
+            <h2>{{ t('dash.chartTitle') }}</h2>
             <div class="legend">
               <span v-for="series in chartSeries" :key="series.label">
                 <i :style="{ background: series.color }"></i>{{ pretty(series.label) }}
               </span>
-              <span v-if="!chartSeries.length" class="muted">нет температур в избранном</span>
+              <span v-if="!chartSeries.length" class="muted">{{ t('dash.noTemps') }}</span>
             </div>
           </header>
           <TrendChart :series="chartSeries" />
@@ -201,8 +204,8 @@ const hottest = computed(() =>
 
         <article class="panel panel-hot">
           <header class="panel-head">
-            <h2>Самые горячие</h2>
-            <span class="panel-note">доля от порога</span>
+            <h2>{{ t('dash.hottest') }}</h2>
+            <span class="panel-note">{{ t('dash.hottestNote') }}</span>
           </header>
           <div class="sensor-grid">
             <div v-for="row in hottest" :key="row.id" class="hot-row">

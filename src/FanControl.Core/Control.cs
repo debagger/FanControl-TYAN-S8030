@@ -1,11 +1,11 @@
 namespace FanControl.Core;
 
 /// <summary>
-/// Нормализация имён датчиков BMC.
+/// Normalization of BMC sensor names.
 /// <para>
-/// CIM-провайдер отдаёт имена вида <c>CPU_Tctl_Value(1.0.32)</c>, где в скобках закодирован
-/// адрес сенсора. В конфигурации пользователь видит осмысленное имя без скобок, поэтому
-/// сравнение идёт по нормализованной форме.
+/// The CIM provider returns names like <c>CPU_Tctl_Value(1.0.32)</c>, where the sensor
+/// address is encoded in parentheses. In the configuration the user sees a meaningful name
+/// without parentheses, so comparison goes by the normalized form.
 /// </para>
 /// </summary>
 public static class SensorNaming
@@ -19,73 +19,74 @@ public static class SensorNaming
 }
 
 /// <summary>
-/// Один источник температуры для вентилятора: датчик и его верхний порог.
+/// One temperature source for a fan: a sensor and its upper threshold.
 /// </summary>
 public sealed record TemperatureSource
 {
     public required string SensorName { get; init; }
 
-    /// <summary>Порог, выше которого вентилятор начинает повышать обороты.</summary>
+    /// <summary>Threshold above which the fan starts raising RPM.</summary>
     public required double ThresholdC { get; init; }
 
     /// <summary>
-    /// Ширина пропорциональной полосы выше порога, °C.
+    /// Width of the proportional band above the threshold, °C.
     /// <para>
-    /// <c>0</c> — ступенька: превысили порог, цель 100 %. Больше нуля — цель растёт линейно
-    /// от <see cref="FanSettings.MinPercent"/> до 100 % на этом интервале, что даёт устойчивые
-    /// промежуточные обороты вместо предельного цикла «минимум → 100 % → минимум».
+    /// <c>0</c> — a step: once the threshold is exceeded, the target is 100 %. Above zero —
+    /// the target grows linearly from <see cref="FanSettings.MinPercent"/> to 100 % over this
+    /// interval, which gives stable intermediate RPM instead of the limit cycle
+    /// "minimum → 100 % → minimum".
     /// </para>
     /// </summary>
     public double BandC { get; init; }
 }
 
-/// <summary>Настройки одного управляемого вентилятора.</summary>
+/// <summary>Settings of one controlled fan.</summary>
 public sealed class FanSettings
 {
     public required int Channel { get; init; }
     public required string Header { get; init; }
 
-    /// <summary>Скважность, к которой вентилятор опускается, когда все датчики ниже порогов.</summary>
+    /// <summary>Duty the fan drops to when all sensors are below their thresholds.</summary>
     public int MinPercent { get; init; } = 25;
 
-    /// <summary>Скорость подъёма, %/с. 1,7 %/с соответствует полному ходу за минуту.</summary>
+    /// <summary>Ramp-up rate, %/s. 1.7 %/s corresponds to full travel in a minute.</summary>
     public double RampUpPercentPerSecond { get; init; } = 1.7;
 
-    /// <summary>Скорость спада, %/с. Медленнее подъёма: телеметрия BMC отстаёт на 2–6 с.</summary>
+    /// <summary>Ramp-down rate, %/s. Slower than the ramp-up: BMC telemetry lags by 2–6 s.</summary>
     public double RampDownPercentPerSecond { get; init; } = 0.85;
 
-    /// <summary>При этой температуре вентилятор уходит на 100 % мгновенно, минуя плавность.</summary>
+    /// <summary>At this temperature the fan goes to 100 % instantly, bypassing the smoothness.</summary>
     public double CriticalC { get; init; } = 95;
 
     public IReadOnlyList<TemperatureSource> Sources { get; init; } = [];
 
     public void Validate()
     {
-        if (Channel < 0) throw new ArgumentOutOfRangeException(nameof(Channel), Channel, "Канал не может быть отрицательным");
-        if (MinPercent is < 0 or > 99) throw new ArgumentOutOfRangeException(nameof(MinPercent), MinPercent, "Минимум должен быть 0..99");
-        if (RampUpPercentPerSecond <= 0) throw new ArgumentOutOfRangeException(nameof(RampUpPercentPerSecond), "Скорость подъёма должна быть положительной");
-        if (RampDownPercentPerSecond <= 0) throw new ArgumentOutOfRangeException(nameof(RampDownPercentPerSecond), "Скорость спада должна быть положительной");
+        if (Channel < 0) throw new ArgumentOutOfRangeException(nameof(Channel), Channel, "Channel cannot be negative");
+        if (MinPercent is < 0 or > 99) throw new ArgumentOutOfRangeException(nameof(MinPercent), MinPercent, "Minimum must be 0..99");
+        if (RampUpPercentPerSecond <= 0) throw new ArgumentOutOfRangeException(nameof(RampUpPercentPerSecond), "Ramp-up rate must be positive");
+        if (RampDownPercentPerSecond <= 0) throw new ArgumentOutOfRangeException(nameof(RampDownPercentPerSecond), "Ramp-down rate must be positive");
 
         foreach (var source in Sources)
         {
             if (string.IsNullOrWhiteSpace(source.SensorName))
-                throw new ArgumentException("У источника температуры должно быть имя датчика", nameof(Sources));
+                throw new ArgumentException("A temperature source must have a sensor name", nameof(Sources));
             if (source.BandC < 0)
-                throw new ArgumentOutOfRangeException(nameof(Sources), $"Полоса датчика {source.SensorName} не может быть отрицательной");
+                throw new ArgumentOutOfRangeException(nameof(Sources), $"Band of sensor {source.SensorName} cannot be negative");
 
-            // Критический порог обязан быть выше рабочего, иначе защита сработает
-            // раньше обычного регулирования и смысл порогов пропадёт.
+            // The critical threshold must be above the working one, otherwise the protection
+            // would trigger before normal regulation and the meaning of the thresholds would be lost.
             if (CriticalC <= source.ThresholdC)
                 throw new ArgumentException(
-                    $"Критическая температура {CriticalC} °C должна быть выше порога {source.ThresholdC} °C датчика {source.SensorName}",
+                    $"Critical temperature {CriticalC} °C must be above the threshold {source.ThresholdC} °C of sensor {source.SensorName}",
                     nameof(Sources));
         }
     }
 }
 
-/// <summary>Решение регулятора по одному вентилятору за один такт.</summary>
-/// <param name="DutyPercent">Фактическая скважность после ограничения скорости.</param>
-/// <param name="TargetPercent">Скважность, к которой регулятор идёт (<paramref name="DutyPercent"/> догоняет её).</param>
+/// <summary>The regulator's decision for one fan per tick.</summary>
+/// <param name="DutyPercent">Actual duty after rate limiting.</param>
+/// <param name="TargetPercent">Duty the regulator is heading to (<paramref name="DutyPercent"/> catches up to it).</param>
 public sealed record FanDecision(
     int DutyPercent,
     bool Failsafe,
@@ -94,16 +95,16 @@ public sealed record FanDecision(
     int TargetPercent);
 
 /// <summary>
-/// Регулятор одного вентилятора.
+/// Regulator of a single fan.
 /// <para>
-/// Цель: максимум по источникам температуры. Ниже порога — минимум; выше порога — подъём
-/// к 100 % (полоса = 0) или линейный рост внутри полосы. Фактическая скважность меняется
-/// не быстрее заданных скоростей, поэтому «плавно» обеспечивается ограничением скорости,
-/// а не сглаживанием цели.
+/// Target: the maximum over temperature sources. Below the threshold — minimum; above the
+/// threshold — rise to 100 % (band = 0) or linear growth inside the band. The actual duty
+/// changes no faster than the given rates, so "smoothness" is ensured by rate limiting,
+/// not by smoothing the target.
 /// </para>
 /// <para>
-/// Начальная скважность по умолчанию 100 %: при старте службы фактическое состояние
-/// неизвестно, и безопаснее медленно спускаться, чем мгновенно сбросить охлаждение.
+/// The initial duty defaults to 100 %: at service start the actual state is unknown,
+/// and it is safer to descend slowly than to drop cooling instantly.
 /// </para>
 /// </summary>
 public sealed class FanController
@@ -128,8 +129,8 @@ public sealed class FanController
     {
         ArgumentNullException.ThrowIfNull(readings);
 
-        // Пропавший выбранный датчик означает «не знаем, что с компонентом». Это не повод
-        // считать его холодным: уходим на полные обороты.
+        // A missing selected sensor means "we do not know what is up with the component".
+        // This is not a reason to consider it cold: go to full RPM.
         var missing = new List<string>();
         double? hottest = null;
         var target = _settings.MinPercent;
@@ -150,13 +151,13 @@ public sealed class FanController
         if (missing.Count > 0)
         {
             _current = 100;
-            return new FanDecision(100, true, $"нет данных: {string.Join(", ", missing)}", hottest, 100);
+            return new FanDecision(100, true, $"no data: {string.Join(", ", missing)}", hottest, 100);
         }
 
         if (hottest is { } critical && critical >= _settings.CriticalC)
         {
             _current = 100;
-            return new FanDecision(100, true, $"критическая температура {critical:0.#} °C", hottest, 100);
+            return new FanDecision(100, true, $"critical temperature {critical:0.#} °C", hottest, 100);
         }
 
         var boundedTarget = Math.Clamp(target, _settings.MinPercent, 100);
@@ -166,12 +167,12 @@ public sealed class FanController
         var duty = CurrentDuty;
         var reason = hottest is { } t
             ? $"{t:0.#} °C -> {duty}%"
-            : $"нет источников -> {duty}%";
+            : $"no sources -> {duty}%";
 
         return new FanDecision(duty, false, reason, hottest, boundedTarget);
     }
 
-    /// <summary>Целевая скважность по одному источнику температуры.</summary>
+    /// <summary>Target duty for one temperature source.</summary>
     internal int TargetPercent(TemperatureSource source, double temperatureC)
     {
         if (temperatureC <= source.ThresholdC) return _settings.MinPercent;

@@ -4,26 +4,26 @@ using FanControl.Core;
 namespace FanControl.Ipmi;
 
 /// <summary>
-/// Превращает записи SEL в человекочитаемые подписи (стиль отчёта AIDA64).
+/// Turns SEL records into human-readable labels (AIDA64 report style).
 /// <para>
-/// Основной источник подписи — номер сенсора: event-only сенсоры этой платы имеют
-/// номера 0xD0–0xDF (см. SDR-дамп tools/sdr-dump.txt); код типа сенсора IPMI
-/// (Table 42-3) служит подсказкой категории. Описания событий — по наблюдённому
-/// набору записей журнала; для неизвестных — исходные байты данных события.
+/// The primary source of the label is the sensor number: event-only sensors of this board
+/// have numbers 0xD0–0xDF (see SDR dump tools/sdr-dump.txt); the IPMI sensor type code
+/// (Table 42-3) serves as a category hint. Event descriptions follow the observed set of
+/// log records; for unknown ones — the raw event data bytes.
 /// </para>
 /// <para>
-/// Время: часы BMC хранят локальное настенное время хоста как эпоху UTC — сырые
-/// секунды форматируются как UTC без арифметической поправки; прибавление смещения
-/// сдвинуло бы все метки на разницу часовых поясов. Записи раньше 2000-03-01 —
-/// эпоха неустановленных часов BMC и помечаются отдельно.
+/// Time: the BMC clock stores the host's local wall-clock time as a UTC epoch — raw
+/// seconds are formatted as UTC without arithmetic correction; adding an offset
+/// would shift all labels by the time zone difference. Records earlier than 2000-03-01
+/// are from the era of unset BMC clocks and are marked separately.
 /// </para>
 /// </summary>
 public static class SelEventDecoder
 {
-    /// <summary>Метки времени раньше этой границы (2000-03-01) — часы BMC не были установлены.</summary>
+    /// <summary>Timestamps earlier than this boundary (2000-03-01) — the BMC clock was not set.</summary>
     public const uint ClockNotSetBeforeSeconds = 951782400;
 
-    /// <summary>Коды типов сенсоров IPMI v2.0, Table 42-3 (наблюдаемые и ближайшие родные).</summary>
+    /// <summary>IPMI v2.0 sensor type codes, Table 42-3 (observed and closest native).</summary>
     public static string SensorTypeName(byte sensorType) => sensorType switch
     {
         0x01 => "Temperature",
@@ -40,21 +40,21 @@ public static class SelEventDecoder
         0x1F => "OS Boot",
         0x20 => "OS Critical Stop",
         0x22 => "System ACPI Power State",
-        _ => $"тип 0x{sensorType:X2}",
+        _ => $"type 0x{sensorType:X2}",
     };
 
     /// <summary>
-    /// Источник записи: идентификатор генератора. 0x20 — адрес BMC (сверен с Get Device ID);
-    /// прочие генераторы показываются тем же шестнадцатеричным видом, что и в отчёте AIDA64
-    /// («0041» — события, внесённые системным ПО).
+    /// Record source: generator ID. 0x20 — the BMC address (cross-checked with Get Device ID);
+    /// other generators are shown in the same hexadecimal form as in the AIDA64 report
+    /// ("0041" — events entered by system software).
     /// </summary>
     public static string SourceName(byte generatorId) =>
         generatorId == 0x20 ? "BMC" : generatorId.ToString("X4");
 
     /// <summary>
-    /// Имена event-only сенсоров этой платы (номера 0xD0–0xDF по SDR-дампу).
-    /// Аналоговые сенсоры (вентиляторы, температуры) имеют номера вне этого диапазона;
-    /// для них подпись строится из типа и номера.
+    /// Names of event-only sensors of this board (numbers 0xD0–0xDF per the SDR dump).
+    /// Analog sensors (fans, temperatures) have numbers outside this range;
+    /// for them the label is built from type and number.
     /// </summary>
     public static string? EventOnlySensorName(byte sensorNumber) => sensorNumber switch
     {
@@ -78,15 +78,15 @@ public static class SelEventDecoder
     };
 
     /// <summary>
-    /// Подпись сенсора записи: имя event-only сенсора, человекочитаемое имя из живого
-    /// снимка CIM-датчиков либо тип и номер.
+    /// Sensor label of the record: the event-only sensor name, a human-readable name from the
+    /// live CIM sensor snapshot, or type and number.
     /// </summary>
     public static string SensorName(SelRecord record, SensorReading? reading = null)
     {
-        // Записи OEM-типов (не 0x02) имеют OEM-разметку полей: стандартный разбор
-        // к ним неприменим — подпись по типу записи, данные исходно.
+        // OEM-type records (not 0x02) have an OEM field layout: the standard parse
+        // does not apply — label by record type, data raw.
         if (record.RecordType != 0x02)
-            return $"OEM-запись 0x{record.RecordType:X2}";
+            return $"OEM record 0x{record.RecordType:X2}";
 
         var eventOnly = EventOnlySensorName(record.SensorNumber);
         if (eventOnly is not null)
@@ -99,9 +99,9 @@ public static class SelEventDecoder
     }
 
     /// <summary>
-    /// Человекочитаемая форма имени сенсора: та же очистка, что и в веб-слое
-    /// (отбросить «(x.y.z)», отбросить хвост «_Value», подчёркивания в пробелы).
-    /// Дублирование правила с `web/src` — намеренное: слои не зависят друг от друга.
+    /// Human-readable form of the sensor name: the same cleanup as in the web layer
+    /// (drop "(x.y.z)", drop the "_Value" suffix, underscores to spaces).
+    /// Duplicating the rule with `web/src` is intentional: the layers do not depend on each other.
     /// </summary>
     public static string PrettySensorName(string name)
     {
@@ -112,21 +112,21 @@ public static class SelEventDecoder
         return baseName.Replace('_', ' ');
     }
 
-    /// <summary>Человекочитаемое описание события; для неизвестных — исходные байты данных.</summary>
+    /// <summary>Human-readable event description; for unknown ones — the raw data bytes.</summary>
     /// <remarks>
-    /// Класс события — биты 6:0 байта направления/типа (01h — пороговое, 6Fh — датчик-
-    /// специфичное, 02h–0Ch — дискретное, 70h–7Fh — OEM; сверено со stonegroup KB).
-    /// Пороговое смещение — байт данных 1, биты 3:0 (DMTF DSP0244, таблица 33); смещение
-    /// 09h «верхний критический, рост» сверено с отчётом AIDA64 («Hc Crit Thresh») и с
-    /// показаниями в байтах данных 2–3 (49–50 °C — порог MB_Air_Inlet 50 °C).
-    /// Соответствия «номер сенсора + данные 1 → состояние» для датчик-специфичных событий
-    /// взяты по стандартным смещениям IPMI и наблюдённым записям журнала; состояния S0/G2
-    /// (0xD3, 0x05) и SEL_Status (0xD1, 0x02) — предварительные, подлежат сверке с AIDA64.
+    /// Event class — bits 6:0 of the direction/type byte (01h threshold, 6Fh sensor-specific,
+    /// 02h–0Ch discrete, 70h–7Fh OEM; cross-checked with the stonegroup KB).
+    /// Threshold offset — data byte 1, bits 3:0 (DMTF DSP0244, table 33); offset
+    /// 09h "upper critical, rising" was cross-checked with the AIDA64 report ("Hc Crit Thresh")
+    /// and with the readings in data bytes 2–3 (49–50 °C — MB_Air_Inlet threshold 50 °C).
+    /// The "sensor number + data 1 → state" mappings for sensor-specific events
+    /// follow the standard IPMI offsets and the observed log records; the S0/G2
+    /// (0xD3, 0x05) and SEL_Status (0xD1, 0x02) states are preliminary and await cross-check with AIDA64.
     /// </remarks>
     public static string EventDescription(SelRecord record, SensorReading? reading = null)
     {
-        // OEM-типы записей: разметка полей определена производителем, стандартный
-        // разбор неприменим — данные исходно.
+        // OEM record types: the field layout is defined by the manufacturer, the standard
+        // parse does not apply — data raw.
         if (record.RecordType != 0x02)
             return RawEvent(record);
 
@@ -141,9 +141,9 @@ public static class SelEventDecoder
                 return DescribeButton(record);
             case 0xD8: // Pwr_Unit_Status
                 return DescribePowerUnit(record);
-            case 0xD3: // ACPI_Power_State (предварительно — сверить с AIDA64)
+            case 0xD3: // ACPI_Power_State (preliminary — cross-check with AIDA64)
                 return DescribeAcpi(record);
-            case 0xD1: // SEL_Status (предварительно — сверить с AIDA64)
+            case 0xD1: // SEL_Status (preliminary — cross-check with AIDA64)
                 return DescribeSelStatus(record);
         }
 
@@ -158,9 +158,9 @@ public static class SelEventDecoder
         var deassertion = record.IsDeassertion;
         return record.Data1 switch
         {
-            0x00 => deassertion ? "кнопка питания отпущена" : "кнопка питания нажата",
-            0x01 => deassertion ? "кнопка сна отпущена" : "кнопка сна нажата",
-            0x02 => deassertion ? "кнопка сброса отпущена" : "кнопка сброса нажата",
+            0x00 => deassertion ? "power button released" : "power button pressed",
+            0x01 => deassertion ? "sleep button released" : "sleep button pressed",
+            0x02 => deassertion ? "reset button released" : "reset button pressed",
             _ => RawEvent(record),
         };
     }
@@ -170,62 +170,62 @@ public static class SelEventDecoder
         var deassertion = record.IsDeassertion;
         return record.Data1 switch
         {
-            0x00 => "выключение питания",
-            0x01 => "цикл питания",
-            0x04 => deassertion ? "восстановление питания AC" : "пропадание питания AC",
+            0x00 => "power down",
+            0x01 => "power cycle",
+            0x04 => deassertion ? "AC power restored" : "AC power lost",
             _ => RawEvent(record),
         };
     }
 
     private static string DescribeAcpi(SelRecord record) => record.Data1 switch
     {
-        0x00 => "рабочее состояние S0/G0",
-        // 05h — выключенное питание; AIDA64 подписывает это состояние «S5/G2 soft-off».
-        0x05 => "выключенное состояние S4/S5 (soft-off)",
+        0x00 => "working state S0/G0",
+        // 05h — power off; AIDA64 labels this state "S5/G2 soft-off".
+        0x05 => "off state S4/S5 (soft-off)",
         _ => RawEvent(record),
     };
 
     private static string DescribeSelStatus(SelRecord record) => record.Data1 switch
     {
-        0x00 => "журналирование событий включено",
-        0x02 => "журналирование событий отключено",
+        0x00 => "event logging enabled",
+        0x02 => "event logging disabled",
         _ => RawEvent(record),
     };
 
-    /// <summary>События загрузки ОС (тип сенсора 1Fh); смещения — DMTF DSP0244, раздел 5.17.</summary>
+    /// <summary>OS boot events (sensor type 1Fh); offsets — DMTF DSP0244, section 5.17.</summary>
     private static string DescribeOsBoot(SelRecord record) => (record.Data1 & 0x0F) switch
     {
-        0x00 => "загрузка завершена (A:)",
-        0x01 => "загрузка завершена (C:)",
-        0x02 => "загрузка завершена (PXE)",
-        0x03 => "загрузка завершена (диагностическая)",
+        0x00 => "boot completed (A:)",
+        0x01 => "boot completed (C:)",
+        0x02 => "boot completed (PXE)",
+        0x03 => "boot completed (diagnostic)",
         _ => RawEvent(record),
     };
 
     /// <summary>
-    /// Пороговые события (класс 01h): смещение порога — биты 3:0 байта данных 1;
-    /// состояние — по биту 7 байта направления/типа. Таблица смещений — DMTF DSP0244.
-    /// Значение порога — из живого снимка CIM-датчиков (критический верхний/нижний);
-    /// для прочих порогов значение в снимке отсутствует — текст без значения.
+    /// Threshold events (class 01h): threshold offset — bits 3:0 of data byte 1;
+    /// state — from bit 7 of the direction/type byte. Offset table — DMTF DSP0244.
+    /// The threshold value comes from the live CIM sensor snapshot (critical upper/lower);
+    /// for other thresholds the value is absent from the snapshot — text without a value.
     /// </summary>
     private static string DescribeThreshold(SelRecord record, SensorReading? reading)
     {
         var offset = record.Data1 & 0x0F;
-        var state = record.IsDeassertion ? "снят" : "сработал";
+        var state = record.IsDeassertion ? "cleared" : "triggered";
 
         var name = offset switch
         {
-            0x00 or 0x01 => "нижний некритический порог",
-            0x02 or 0x03 => "нижний критический порог",
-            0x04 or 0x05 => "нижний авариный порог",
-            0x06 or 0x07 => "верхний некритический порог",
-            0x08 or 0x09 => "верхний критический порог",
-            0x0A or 0x0B => "верхний авариный порог",
+            0x00 or 0x01 => "lower non-critical threshold",
+            0x02 or 0x03 => "lower critical threshold",
+            0x04 or 0x05 => "lower non-recoverable threshold",
+            0x06 or 0x07 => "upper non-critical threshold",
+            0x08 or 0x09 => "upper critical threshold",
+            0x0A or 0x0B => "upper non-recoverable threshold",
             _ => null,
         };
 
         if (name is null)
-            return $"пороговое событие 0x{offset:X2} — {state}";
+            return $"threshold event 0x{offset:X2} — {state}";
 
         var threshold = offset is 0x08 or 0x09 ? reading?.CriticalHigh
             : offset is 0x02 or 0x03 ? reading?.CriticalLow
@@ -236,14 +236,14 @@ public static class SelEventDecoder
     }
 
     private static string RawEvent(SelRecord record) =>
-        $"событие {record.Data1:X2} {record.Data2:X2} {record.Data3:X2}";
+        $"event {record.Data1:X2} {record.Data2:X2} {record.Data3:X2}";
 
-    /// <summary>Часы BMC не были установлены (эпоха 2000 года в журнале).</summary>
+    /// <summary>The BMC clock was not set (year 2000 epoch in the log).</summary>
     public static bool IsClockNotSet(uint timestampSeconds) => timestampSeconds < ClockNotSetBeforeSeconds;
 
     /// <summary>
-    /// Метка времени как локальное настенное чтение: сырые секунды BMC форматируются как UTC
-    /// без арифметической поправки (см. замечания класса).
+    /// Timestamp as a local wall-clock reading: raw BMC seconds are formatted as UTC
+    /// without arithmetic correction (see the class remarks).
     /// </summary>
     public static string FormatTimestamp(uint timestampSeconds) =>
         DateTimeOffset.FromUnixTimeSeconds(timestampSeconds)

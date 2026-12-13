@@ -3,18 +3,18 @@ using FanControl.Core;
 namespace FanControl.Service;
 
 /// <summary>
-/// Перепроверка каналов после запуска службы.
+/// Re-checking channels after service start.
 /// <para>
-/// Возможности канала могут измениться, пока служба не работала: заменили 3-контактный
-/// вентилятор на 4-контактный, вставили вентилятор в пустой разъём. Сохранённый результат
-/// в этом случае устарел, и интерфейс продолжал бы блокировать управление исправным каналом.
+/// A channel's capability can change while the service was not running: a 3-pin fan
+/// was replaced with a 4-pin one, a fan was plugged into an empty header. The saved result
+/// is then stale, and the interface would keep blocking control of a working channel.
 /// </para>
 /// <para>
-/// Проверяются каналы без вердикта и каналы, помеченные как неуправляемые. Первый запуск
-/// после установки заполняет таблицу целиком (около двадцати секунд на канал), дальше
-/// перепроверяются только заблокированные — рабочие каналы трогать незачем, их проверка
-/// была бы слышна при каждой загрузке. Каналы под авторегулированием не проверяются:
-/// там уставкой управляет цикл.
+/// Channels without a verdict and channels marked uncontrolled are checked. The first run
+/// after installation fills the table in full (about twenty seconds per channel), afterwards
+/// only blocked ones are re-checked — working channels need no touch, their check
+/// would be audible at every boot. Channels under auto-regulation are not checked:
+/// the loop owns the setpoint there.
 /// </para>
 /// </summary>
 public sealed class StartupProbe(
@@ -28,7 +28,7 @@ public sealed class StartupProbe(
     {
         try
         {
-            // Даём службе подняться и снять первый снимок датчиков: проверке нужны обороты.
+            // Let the service come up and take the first sensor snapshot: the check needs RPM.
             await Task.Delay(StartupDelay, stoppingToken);
         }
         catch (OperationCanceledException)
@@ -43,7 +43,7 @@ public sealed class StartupProbe(
 
         if (candidates.Count == 0) return;
 
-        logger.LogInformation("Проверка каналов после запуска: {Count}", candidates.Count);
+        logger.LogInformation("Channel check after startup: {Count}", candidates.Count);
 
         foreach (var fan in candidates)
         {
@@ -56,7 +56,7 @@ public sealed class StartupProbe(
                 store.Replace(store.Current);
 
                 logger.LogInformation(
-                    "Канал {Channel} ({Header}): {Capability}",
+                    "Channel {Channel} ({Header}): {Capability}",
                     fan.Channel, fan.Header, result.Capability);
             }
             catch (OperationCanceledException)
@@ -65,8 +65,8 @@ public sealed class StartupProbe(
             }
             catch (Exception ex)
             {
-                // Проверка не должна мешать регулированию: следующий запуск повторит.
-                logger.LogWarning(ex, "Перепроверка канала {Channel} не удалась", fan.Channel);
+                // The check must not interfere with regulation: the next run will repeat.
+                logger.LogWarning(ex, "Re-check of channel {Channel} failed", fan.Channel);
             }
         }
     }

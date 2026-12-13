@@ -1,8 +1,8 @@
 namespace FanControl.Service.Tests;
 
 /// <summary>
-/// Разбор параметров /api/history. Endpoint только маппит ошибку в 400, поэтому
-/// вся кламп-валидация проверяется здесь — без хостинга и без новых пакетов.
+/// Parsing of /api/history parameters. The endpoint only maps the error to 400, so
+/// all clamp validation is checked here — without hosting and without new packages.
 /// </summary>
 public sealed class HistoryQueryResolverTests
 {
@@ -22,7 +22,7 @@ public sealed class HistoryQueryResolverTests
 
     [Theory]
     [InlineData(null, 10)]
-    [InlineData(5, 10)]   // мельче сырого разрешения — кламп, не 400
+    [InlineData(5, 10)]   // finer than the raw resolution — clamp, not 400
     [InlineData(10, 10)]
     [InlineData(30, 30)]
     public void IntervalIsClampedToRawResolution(int? requested, int expected)
@@ -36,10 +36,10 @@ public sealed class HistoryQueryResolverTests
     [Theory]
     [InlineData("2026-12-06T17:00:00+05:00")]
     [InlineData("2026-12-06T12:00:00Z")]
-    [InlineData("2026-12-06T17:00:00.1234567+05:00")] // roundtrip-дробная часть
-    [InlineData("2026-12-06T12:54:53.951Z")]        // формат Date.toISOString() клиента (17:54:53+05 — раньше Now)
-    [InlineData("2026-12-06T12:00:00.5+00:00")]     // одна цифра дробной части
-    [InlineData("  2026-12-06T17:00:00+05:00  ")]     // пробелы обрезаются
+    [InlineData("2026-12-06T17:00:00.1234567+05:00")] // roundtrip fractional part
+    [InlineData("2026-12-06T12:54:53.951Z")]        // client Date.toISOString() format (17:54:53+05 — earlier than Now)
+    [InlineData("2026-12-06T12:00:00.5+00:00")]     // single fractional digit
+    [InlineData("  2026-12-06T17:00:00+05:00  ")]     // spaces are trimmed
     public void OffsetRequiredFormatsAreAccepted(string from)
     {
         var (query, error) = HistoryQueryResolver.Parse(from, null, null, Now);
@@ -49,8 +49,8 @@ public sealed class HistoryQueryResolverTests
     }
 
     [Theory]
-    [InlineData("2026-12-06T17:00:00")]   // без смещения — 400, магии локальной зоны не будет
-    [InlineData("вчера")]
+    [InlineData("2026-12-06T17:00:00")]   // no offset — 400, no local-zone magic
+    [InlineData("yesterday")]
     [InlineData("2026-13-45T17:00:00+05:00")]
     public void FormatsWithoutOffsetOrWithGarbageAreRejected(string from)
     {

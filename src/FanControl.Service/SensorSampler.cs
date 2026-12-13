@@ -4,12 +4,12 @@ using FanControl.Ipmi;
 namespace FanControl.Service;
 
 /// <summary>
-/// Единственный опросчик BMC с общим снимком.
+/// The single BMC poller with a shared snapshot.
 /// <para>
-/// Перечисление <c>CIM_NumericSensor</c> заставляет CIM-провайдер заново опрашивать
-/// все датчики BMC и занимает секунды. Если каждый HTTP-запрос делает это сам, запросы
-/// накладываются друг на друга и перестают завершаться. Поэтому читает только цикл
-/// регулирования, а API отдаёт последний снимок.
+/// Enumerating <c>CIM_NumericSensor</c> forces the CIM provider to re-poll
+/// all BMC sensors and takes seconds. If every HTTP request did this itself, requests
+/// would overlap and stop completing. Therefore only the regulation loop reads,
+/// and the API serves the last snapshot.
 /// </para>
 /// </summary>
 public sealed class SensorSampler(CimSensorSource source, SensorHistoryStore history, ILogger<SensorSampler> logger)
@@ -23,7 +23,7 @@ public sealed class SensorSampler(CimSensorSource source, SensorHistoryStore his
         get { lock (_gate) return _sampledAt; }
     }
 
-    /// <summary>Принудительно обновить снимок. Используется циклом регулирования.</summary>
+    /// <summary>Force-refresh the snapshot. Used by the regulation loop.</summary>
     public IReadOnlyList<SensorReading> Refresh()
     {
         lock (_gate)
@@ -34,16 +34,16 @@ public sealed class SensorSampler(CimSensorSource source, SensorHistoryStore his
             }
             catch (Exception ex)
             {
-                // Пустой снимок трактуется как потеря данных и ведёт к failsafe.
-                logger.LogError(ex, "Не удалось прочитать датчики BMC");
+                // An empty snapshot is treated as data loss and leads to failsafe.
+                logger.LogError(ex, "Failed to read BMC sensors");
                 _last = [];
             }
 
             _sampledAt = DateTimeOffset.UtcNow;
 
-            // История: вне failsafe-области Above — сбой приёма не должен обнулять
-            // снимок и уводить вентиляторы в аварию. Record() не бросает; вызов под
-            // _gate допустим, потому что внутри стора только in-memory-операции.
+            // History: outside the failsafe area above — a read failure must not zero the
+            // snapshot and drive the fans into emergency. Record() does not throw; calling it under
+            // _gate is fine because the store only has in-memory operations inside.
             history.Record(_sampledAt, _last);
 
             return _last;
@@ -51,8 +51,8 @@ public sealed class SensorSampler(CimSensorSource source, SensorHistoryStore his
     }
 
     /// <summary>
-    /// Вернуть снимок. Обновляет его только если он старше <paramref name="maxAge"/>,
-    /// поэтому обычный запрос API не блокируется на секунды.
+    /// Return the snapshot. Refreshes it only if it is older than <paramref name="maxAge"/>,
+    /// so an ordinary API request is not blocked for seconds.
     /// </summary>
     public IReadOnlyList<SensorReading> Get(TimeSpan maxAge)
     {
