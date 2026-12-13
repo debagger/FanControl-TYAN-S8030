@@ -3,7 +3,7 @@
 # Previous probes sent bytesToRead=0, which is why no record data came back.
 # Read-only commands only (Info/Reserve/Entry/Time).
 $ErrorActionPreference = 'Continue'
-$outPath = 'C:\node\p2a-fan-controller\publish\sel-probe-output.txt'
+$outPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'publish\sel-probe-output.txt'
 Set-Content -Path $outPath -Value ("=== SEL probe v4 {0:yyyy-MM-dd HH:mm:ss} ===" -f (Get-Date)) -Encoding UTF8
 function W([string]$s) { Add-Content -Path $outPath -Value $s -Encoding UTF8 }
 function Hex($bytes) {
